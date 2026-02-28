@@ -1,4 +1,4 @@
-﻿const { findUserById } = require("../models/userModel");
+const { findUserById } = require("../models/userModel");
 const { sendSuccess, sendError } = require("../utils/response");
 
 const getMe = async (req, res) => {
@@ -25,3 +25,4 @@ const getMe = async (req, res) => {
 module.exports = {
   getMe,
 };
+

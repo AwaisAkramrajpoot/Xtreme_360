@@ -6,9 +6,10 @@ const { createUsersTable } = require("./models/userModel");
 const authRoutes = require("./routes/authRoutes");
 const userRoutes = require("./routes/userRoutes");
 const { sendError } = require("./utils/response");
+const { verifyEmailTransport } = require("./services/emailService");
 
 const app = express();
-const PORT = Number(process.env.PORT) || 5000;
+const PORT = Number(process.env.PORT) || 8000;
 
 app.use(cors());
 app.use(express.json());
@@ -33,6 +34,12 @@ const startServer = async () => {
   try {
     await testDbConnection();
     await createUsersTable();
+    try {
+      await verifyEmailTransport();
+      console.log("SMTP connected");
+    } catch (error) {
+      console.error("SMTP verify failed:", error.message);
+    }
 
     app.listen(PORT, () => {
       console.log(`Server is running on port ${PORT}`);
