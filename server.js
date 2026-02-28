@@ -1,0 +1,46 @@
+﻿require("dotenv").config();
+const express = require("express");
+const cors = require("cors");
+const { testDbConnection } = require("./config/db");
+const { createUsersTable } = require("./models/userModel");
+const authRoutes = require("./routes/authRoutes");
+const userRoutes = require("./routes/userRoutes");
+const { sendError } = require("./utils/response");
+
+const app = express();
+const PORT = Number(process.env.PORT) || 5000;
+
+app.use(cors());
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+app.get("/", (req, res) => {
+  res.status(200).json({ message: "Xtreme360 backend running" });
+});
+
+app.use("/api/auth", authRoutes);
+app.use("/api/users", userRoutes);
+
+app.use((req, res) => {
+  return sendError(res, { statusCode: 404, message: "Route not found" });
+});
+
+app.use((err, req, res, next) => {
+  return sendError(res, { statusCode: 500, message: err.message || "Internal server error" });
+});
+
+const startServer = async () => {
+  try {
+    await testDbConnection();
+    await createUsersTable();
+
+    app.listen(PORT, () => {
+      console.log(`Server is running on port ${PORT}`);
+    });
+  } catch (error) {
+    console.error("Failed to start server:", error.message);
+    process.exit(1);
+  }
+};
+
+startServer();
