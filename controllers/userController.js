@@ -1,10 +1,12 @@
 const { findUserById } = require("../models/userModel");
+const { findBusinessesByUserId } = require("../models/businessModel");
 const { sendSuccess, sendError } = require("../utils/response");
 
 const getMe = async (req, res) => {
   try {
     const userId = req.user.id;
     const user = await findUserById(userId);
+    const businesses = await findBusinessesByUserId(userId);
 
     if (!user) {
       return sendError(res, { statusCode: 404, message: "User not found" });
@@ -14,7 +16,7 @@ const getMe = async (req, res) => {
       message: "Profile fetched successfully",
       data: {
         ...user,
-        businesses: [],
+        businesses,
       },
     });
   } catch (error) {

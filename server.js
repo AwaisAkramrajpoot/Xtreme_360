@@ -3,8 +3,10 @@ const express = require("express");
 const cors = require("cors");
 const { testDbConnection } = require("./config/db");
 const { createUsersTable } = require("./models/userModel");
+const { createBusinessesTable } = require("./models/businessModel");
 const authRoutes = require("./routes/authRoutes");
 const userRoutes = require("./routes/userRoutes");
+const businessRoutes = require("./routes/businessRoutes");
 const { sendError } = require("./utils/response");
 const { verifyEmailTransport } = require("./services/emailService");
 
@@ -21,6 +23,7 @@ app.get("/", (req, res) => {
 
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
+app.use("/api/businesses", businessRoutes);
 
 app.use((req, res) => {
   return sendError(res, { statusCode: 404, message: "Route not found" });
@@ -34,6 +37,7 @@ const startServer = async () => {
   try {
     await testDbConnection();
     await createUsersTable();
+    await createBusinessesTable();
     try {
       await verifyEmailTransport();
       console.log("SMTP connected");
@@ -51,4 +55,3 @@ const startServer = async () => {
 };
 
 startServer();
-//ali collab,,,,,,,nnnnn
