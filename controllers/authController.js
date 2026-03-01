@@ -28,8 +28,13 @@ const register = async (req, res) => {
   try {
     const payloadUser = req.body.user || req.body;
     const name = (payloadUser?.name || "").trim();
-    const email = (payloadUser?.email || "").trim().toLowerCase();
+    const email = (
+      payloadUser?.email ||
+      payloadUser?.email_or_phone ||
+      ""
+    ).trim().toLowerCase();
     const password = payloadUser?.password || "";
+    const confirmPassword = payloadUser?.confirm_password || payloadUser?.confirmPassword || "";
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     if (!name || !email || !password) {
@@ -40,6 +45,9 @@ const register = async (req, res) => {
     }
     if (password.length < 6) {
       return sendError(res, { statusCode: 400, message: "Password must be at least 6 characters" });
+    }
+    if (confirmPassword && password !== confirmPassword) {
+      return sendError(res, { statusCode: 400, message: "Passwords do not match" });
     }
 
     const existing = await findUserByEmail(email);

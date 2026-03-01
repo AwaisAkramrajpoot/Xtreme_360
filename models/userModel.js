@@ -28,6 +28,8 @@ const createUsersTable = async () => {
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS user_id VARCHAR(36) UNIQUE;",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(30) UNIQUE;",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_image TEXT;",
+    "ALTER TABLE users DROP COLUMN IF EXISTS business_type;",
+    "ALTER TABLE users DROP COLUMN IF EXISTS business_category;",
     "ALTER TABLE users DROP COLUMN IF EXISTS public_id;",
     "ALTER TABLE users DROP COLUMN IF EXISTS uid;",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT FALSE;",
