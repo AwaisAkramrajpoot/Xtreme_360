@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "xtreme360-backend",
   "version": "1.0.0",
   "description": "Xtreme 360 backend API",
@@ -19,7 +19,6 @@
     "pg": "^8.13.1"
   },
   "devDependencies": {
-    "nodemon": "^3.1.7"
+    "nodemon": "^3.1.14"
   }
 }
-
