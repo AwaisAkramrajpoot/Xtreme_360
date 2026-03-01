@@ -9,6 +9,8 @@ const createUsersTable = async () => {
       user_id VARCHAR(36) UNIQUE,
       name VARCHAR(120) NOT NULL,
       email VARCHAR(150) UNIQUE NOT NULL,
+      phone VARCHAR(30) UNIQUE,
+      profile_image TEXT,
       password_hash TEXT NOT NULL,
       is_verified BOOLEAN DEFAULT FALSE,
       otp_code VARCHAR(10),
@@ -24,6 +26,8 @@ const createUsersTable = async () => {
 
   const alterQueries = [
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS user_id VARCHAR(36) UNIQUE;",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(30) UNIQUE;",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_image TEXT;",
     "ALTER TABLE users DROP COLUMN IF EXISTS public_id;",
     "ALTER TABLE users DROP COLUMN IF EXISTS uid;",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT FALSE;",
@@ -77,7 +81,7 @@ const updateUnverifiedSignupByEmail = async ({ name, email, passwordHash, otpCod
 
 const findUserByEmail = async (email) => {
   const query = `
-    SELECT id, user_id, name, email, password_hash, is_verified, otp_code, otp_expires_at, otp_purpose, reset_allowed_until
+    SELECT id, user_id, name, email, phone, profile_image, password_hash, is_verified, otp_code, otp_expires_at, otp_purpose, reset_allowed_until
     FROM users
     WHERE email = $1
     LIMIT 1;
@@ -88,12 +92,38 @@ const findUserByEmail = async (email) => {
 
 const findUserById = async (id) => {
   const query = `
-    SELECT id, user_id, name, email, is_verified
+    SELECT id, user_id, name, email, phone, profile_image, is_verified
     FROM users
     WHERE user_id = $1
     LIMIT 1;
   `;
   const { rows } = await pool.query(query, [id]);
+  return rows[0] || null;
+};
+
+const findUserByPhone = async (phone) => {
+  const query = `
+    SELECT id, user_id, name, email, phone, profile_image, is_verified
+    FROM users
+    WHERE phone = $1
+    LIMIT 1;
+  `;
+  const { rows } = await pool.query(query, [phone]);
+  return rows[0] || null;
+};
+
+const updateUserProfileByUserId = async ({ userId, name, phone, profileImage }) => {
+  const query = `
+    UPDATE users
+    SET name = COALESCE($1, name),
+        phone = COALESCE($2, phone),
+        profile_image = COALESCE($3, profile_image),
+        updated_at = NOW()
+    WHERE user_id = $4
+    RETURNING id, user_id, name, email, phone, profile_image, is_verified;
+  `;
+  const values = [name || null, phone || null, profileImage || null, userId];
+  const { rows } = await pool.query(query, values);
   return rows[0] || null;
 };
 
@@ -174,7 +204,9 @@ module.exports = {
   createUser,
   updateUnverifiedSignupByEmail,
   findUserByEmail,
+  findUserByPhone,
   findUserById,
+  updateUserProfileByUserId,
   updateOtp,
   clearOtpByEmail,
   verifyUserByEmail,

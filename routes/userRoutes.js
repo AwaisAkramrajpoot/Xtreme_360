@@ -1,9 +1,28 @@
-﻿const express = require("express");
+const express = require("express");
+const fs = require("fs");
+const path = require("path");
+const multer = require("multer");
 const authMiddleware = require("../middleware/authMiddleware");
-const { getMe } = require("../controllers/userController");
+const { getMe, updateMe } = require("../controllers/userController");
 
 const router = express.Router();
+const uploadsDir = path.join(__dirname, "..", "uploads", "profiles");
+fs.mkdirSync(uploadsDir, { recursive: true });
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, uploadsDir),
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname || "").toLowerCase();
+    const safeExt = ext && ext.length <= 8 ? ext : ".jpg";
+    const uniqueName = `${Date.now()}-${Math.round(Math.random() * 1e9)}${safeExt}`;
+    cb(null, uniqueName);
+  },
+});
+
+const upload = multer({ storage });
 
 router.get("/me", authMiddleware, getMe);
+router.patch("/me", authMiddleware, upload.single("profile_image"), updateMe);
 
 module.exports = router;
+
