@@ -1,131 +1,215 @@
 const { pool } = require("../config/db");
+const crypto = require("crypto");
+const generateUserId = () => crypto.randomUUID();
 
 const createUsersTable = async () => {
-  const createQuery = `
+  const query = `
     CREATE TABLE IF NOT EXISTS users (
       id SERIAL PRIMARY KEY,
-      public_id VARCHAR(24) UNIQUE,
+      user_id VARCHAR(36) UNIQUE,
       name VARCHAR(120) NOT NULL,
-      email VARCHAR(150) UNIQUE,
+      email VARCHAR(150) UNIQUE NOT NULL,
       phone VARCHAR(30) UNIQUE,
+      profile_image TEXT,
       password_hash TEXT NOT NULL,
-      business_type VARCHAR(120) NOT NULL,
-      business_category VARCHAR(120) NOT NULL,
-      recovery_otp VARCHAR(10),
-      recovery_otp_expires_at TIMESTAMP,
+      is_verified BOOLEAN DEFAULT FALSE,
+      otp_code VARCHAR(10),
+      otp_expires_at TIMESTAMP,
+      otp_purpose VARCHAR(20),
+      reset_allowed_until TIMESTAMP,
       created_at TIMESTAMP DEFAULT NOW(),
       updated_at TIMESTAMP DEFAULT NOW()
     );
   `;
 
-  await pool.query(createQuery);
+  await pool.query(query);
 
   const alterQueries = [
-    "ALTER TABLE users ADD COLUMN IF NOT EXISTS public_id VARCHAR(24) UNIQUE;",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS user_id VARCHAR(36) UNIQUE;",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(30) UNIQUE;",
-    "ALTER TABLE users ADD COLUMN IF NOT EXISTS business_type VARCHAR(120);",
-    "ALTER TABLE users ADD COLUMN IF NOT EXISTS business_category VARCHAR(120);",
-    "ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_otp VARCHAR(10);",
-    "ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_otp_expires_at TIMESTAMP;",
-    "ALTER TABLE users ALTER COLUMN email DROP NOT NULL;",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_image TEXT;",
+    "ALTER TABLE users DROP COLUMN IF EXISTS public_id;",
+    "ALTER TABLE users DROP COLUMN IF EXISTS uid;",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT FALSE;",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_code VARCHAR(10);",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_expires_at TIMESTAMP;",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_purpose VARCHAR(20);",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_allowed_until TIMESTAMP;",
   ];
 
-  for (const query of alterQueries) {
-    await pool.query(query);
+  for (const alterQuery of alterQueries) {
+    await pool.query(alterQuery);
+  }
+
+  const { rows: missingUserIds } = await pool.query(
+    "SELECT id FROM users WHERE user_id IS NULL;"
+  );
+  for (const row of missingUserIds) {
+    await pool.query("UPDATE users SET user_id = $1 WHERE id = $2;", [generateUserId(), row.id]);
   }
 };
 
-const createUser = async ({
-  publicId,
-  name,
-  email,
-  phone,
-  passwordHash,
-  businessType,
-  businessCategory,
-}) => {
+const createUser = async ({ name, email, passwordHash, otpCode, otpExpiresAt }) => {
   const query = `
-    INSERT INTO users (public_id, name, email, phone, password_hash, business_type, business_category)
-    VALUES ($1, $2, $3, $4, $5, $6, $7)
-    RETURNING id, public_id, name, email, phone, business_type, business_category;
+    INSERT INTO users (user_id, name, email, password_hash, otp_code, otp_expires_at, otp_purpose, is_verified)
+    VALUES ($1, $2, $3, $4, $5, $6, 'verification', FALSE)
+    RETURNING id, user_id, name, email, is_verified;
   `;
-
-  const values = [publicId, name, email || null, phone || null, passwordHash, businessType, businessCategory];
+  const values = [generateUserId(), name, email, passwordHash, otpCode, otpExpiresAt];
   const { rows } = await pool.query(query, values);
   return rows[0] || null;
 };
 
-const findUserByIdentifier = async (identifier) => {
-  const query = `
-    SELECT id, public_id, name, email, phone, password_hash, business_type, business_category, recovery_otp, recovery_otp_expires_at
-    FROM users
-    WHERE LOWER(COALESCE(email, '')) = LOWER($1)
-       OR phone = $1
-    LIMIT 1;
-  `;
-
-  const { rows } = await pool.query(query, [identifier]);
-  return rows[0] || null;
-};
-
-const findUserByEmailOrPhone = async ({ email, phone }) => {
-  const query = `
-    SELECT id, public_id, name, email, phone, password_hash, business_type, business_category, recovery_otp, recovery_otp_expires_at
-    FROM users
-    WHERE ($1::varchar IS NOT NULL AND LOWER(COALESCE(email, '')) = LOWER($1))
-       OR ($2::varchar IS NOT NULL AND phone = $2)
-    LIMIT 1;
-  `;
-
-  const { rows } = await pool.query(query, [email || null, phone || null]);
-  return rows[0] || null;
-};
-
-const setRecoveryOtpByUserId = async ({ userId, otp, otpExpiresAt }) => {
+const updateUnverifiedSignupByEmail = async ({ name, email, passwordHash, otpCode, otpExpiresAt }) => {
   const query = `
     UPDATE users
-    SET recovery_otp = $1,
-        recovery_otp_expires_at = $2,
+    SET name = $1,
+        password_hash = $2,
+        otp_code = $3,
+        otp_expires_at = $4,
+        otp_purpose = 'verification',
+        reset_allowed_until = NULL,
         updated_at = NOW()
-    WHERE id = $3
-    RETURNING id;
+    WHERE email = $5
+      AND is_verified = FALSE
+    RETURNING id, user_id, name, email, is_verified;
   `;
-  const { rows } = await pool.query(query, [otp, otpExpiresAt, userId]);
+  const values = [name, passwordHash, otpCode, otpExpiresAt, email];
+  const { rows } = await pool.query(query, values);
   return rows[0] || null;
 };
 
-const updatePasswordByUserId = async ({ userId, passwordHash }) => {
+const findUserByEmail = async (email) => {
   const query = `
-    UPDATE users
-    SET password_hash = $1,
-        recovery_otp = NULL,
-        recovery_otp_expires_at = NULL,
-        updated_at = NOW()
-    WHERE id = $2
-    RETURNING id;
+    SELECT id, user_id, name, email, phone, profile_image, password_hash, is_verified, otp_code, otp_expires_at, otp_purpose, reset_allowed_until
+    FROM users
+    WHERE email = $1
+    LIMIT 1;
   `;
-  const { rows } = await pool.query(query, [passwordHash, userId]);
+  const { rows } = await pool.query(query, [email]);
   return rows[0] || null;
 };
 
 const findUserById = async (id) => {
   const query = `
-    SELECT id, name, email, phone, business_type, business_category
+    SELECT id, user_id, name, email, phone, profile_image, is_verified
     FROM users
-    WHERE id = $1
+    WHERE user_id = $1
     LIMIT 1;
   `;
-
   const { rows } = await pool.query(query, [id]);
+  return rows[0] || null;
+};
+
+const findUserByPhone = async (phone) => {
+  const query = `
+    SELECT id, user_id, name, email, phone, profile_image, is_verified
+    FROM users
+    WHERE phone = $1
+    LIMIT 1;
+  `;
+  const { rows } = await pool.query(query, [phone]);
+  return rows[0] || null;
+};
+
+const updateUserProfileByUserId = async ({ userId, name, phone, profileImage }) => {
+  const query = `
+    UPDATE users
+    SET name = COALESCE($1, name),
+        phone = COALESCE($2, phone),
+        profile_image = COALESCE($3, profile_image),
+        updated_at = NOW()
+    WHERE user_id = $4
+    RETURNING id, user_id, name, email, phone, profile_image, is_verified;
+  `;
+  const values = [name || null, phone || null, profileImage || null, userId];
+  const { rows } = await pool.query(query, values);
+  return rows[0] || null;
+};
+
+const updateOtp = async ({ email, otpCode, otpExpiresAt, otpPurpose }) => {
+  const query = `
+    UPDATE users
+    SET otp_code = $1,
+        otp_expires_at = $2,
+        otp_purpose = $3,
+        updated_at = NOW()
+    WHERE email = $4
+    RETURNING id, email;
+  `;
+  const values = [otpCode, otpExpiresAt, otpPurpose, email];
+  const { rows } = await pool.query(query, values);
+  return rows[0] || null;
+};
+
+const clearOtpByEmail = async (email) => {
+  const query = `
+    UPDATE users
+    SET otp_code = NULL,
+        otp_expires_at = NULL,
+        otp_purpose = NULL,
+        updated_at = NOW()
+    WHERE email = $1
+    RETURNING id;
+  `;
+  const { rows } = await pool.query(query, [email]);
+  return rows[0] || null;
+};
+
+const verifyUserByEmail = async (email) => {
+  const query = `
+    UPDATE users
+    SET is_verified = TRUE,
+        otp_code = NULL,
+        otp_expires_at = NULL,
+        otp_purpose = NULL,
+        updated_at = NOW()
+    WHERE email = $1
+    RETURNING id, user_id, name, email, is_verified;
+  `;
+  const { rows } = await pool.query(query, [email]);
+  return rows[0] || null;
+};
+
+const setResetAllowedByEmail = async ({ email, resetAllowedUntil }) => {
+  const query = `
+    UPDATE users
+    SET reset_allowed_until = $1,
+        otp_code = NULL,
+        otp_expires_at = NULL,
+        otp_purpose = NULL,
+        updated_at = NOW()
+    WHERE email = $2
+    RETURNING id;
+  `;
+  const { rows } = await pool.query(query, [resetAllowedUntil, email]);
+  return rows[0] || null;
+};
+
+const updatePasswordByEmail = async ({ email, passwordHash }) => {
+  const query = `
+    UPDATE users
+    SET password_hash = $1,
+        reset_allowed_until = NULL,
+        updated_at = NOW()
+    WHERE email = $2
+    RETURNING id;
+  `;
+  const { rows } = await pool.query(query, [passwordHash, email]);
   return rows[0] || null;
 };
 
 module.exports = {
   createUsersTable,
   createUser,
-  findUserByIdentifier,
-  findUserByEmailOrPhone,
-  setRecoveryOtpByUserId,
-  updatePasswordByUserId,
+  updateUnverifiedSignupByEmail,
+  findUserByEmail,
+  findUserByPhone,
   findUserById,
+  updateUserProfileByUserId,
+  updateOtp,
+  clearOtpByEmail,
+  verifyUserByEmail,
+  setResetAllowedByEmail,
+  updatePasswordByEmail,
 };
