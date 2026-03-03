@@ -72,6 +72,29 @@ const createUnitConversion = async ({
   return rows[0] || null;
 };
 
+const countConversionsByBaseUnit = async ({ userId, baseUnit }) => {
+  const query = `
+    SELECT COUNT(*)::INT AS count
+    FROM unit_conversions
+    WHERE user_id = $1 AND LOWER(base_unit) = LOWER($2);
+  `;
+  const { rows } = await pool.query(query, [userId, baseUnit]);
+  return rows[0]?.count || 0;
+};
+
+const findConversionByPair = async ({ userId, baseUnit, secondaryUnit }) => {
+  const query = `
+    SELECT *
+    FROM unit_conversions
+    WHERE user_id = $1
+      AND LOWER(base_unit) = LOWER($2)
+      AND LOWER(secondary_unit) = LOWER($3)
+    LIMIT 1;
+  `;
+  const { rows } = await pool.query(query, [userId, baseUnit, secondaryUnit]);
+  return rows[0] || null;
+};
+
 const findUnitConversionsByUserId = async (userId) => {
   const query = `
     SELECT *
@@ -88,5 +111,7 @@ module.exports = {
   createUnit,
   findUnitsByUserId,
   createUnitConversion,
+  countConversionsByBaseUnit,
+  findConversionByPair,
   findUnitConversionsByUserId,
 };

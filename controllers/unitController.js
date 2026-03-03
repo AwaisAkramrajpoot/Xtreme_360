@@ -2,6 +2,8 @@ const {
   createUnit,
   findUnitsByUserId,
   createUnitConversion,
+  countConversionsByBaseUnit,
+  findConversionByPair,
   findUnitConversionsByUserId,
 } = require("../models/unitModel");
 const { sendSuccess, sendError } = require("../utils/response");
@@ -56,6 +58,40 @@ const addUnitConversion = async (req, res) => {
       return sendError(res, {
         statusCode: 400,
         message: "base_unit, secondary_unit, base_unit_qty and secondary_unit_qty are required",
+      });
+    }
+
+    if (baseUnit.toLowerCase() === secondaryUnit.toLowerCase()) {
+      return sendError(res, {
+        statusCode: 400,
+        message: "base_unit and secondary_unit cannot be the same",
+      });
+    }
+
+    if (baseUnitQty <= 0 || secondaryUnitQty <= 0) {
+      return sendError(res, {
+        statusCode: 400,
+        message: "base_unit_qty and secondary_unit_qty must be greater than 0",
+      });
+    }
+
+    const existing = await findConversionByPair({
+      userId,
+      baseUnit,
+      secondaryUnit,
+    });
+    if (existing) {
+      return sendError(res, {
+        statusCode: 409,
+        message: "Conversion already exists for this base and secondary unit pair",
+      });
+    }
+
+    const conversionCount = await countConversionsByBaseUnit({ userId, baseUnit });
+    if (conversionCount >= 4) {
+      return sendError(res, {
+        statusCode: 400,
+        message: "Maximum 4 conversions allowed for a base unit",
       });
     }
 
