@@ -3,7 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const multer = require("multer");
 const authMiddleware = require("../middleware/authMiddleware");
-const { addItem, getItems } = require("../controllers/itemCatalogController");
+const { addItem, getItems, convertItemPricing } = require("../controllers/itemCatalogController");
 
 const router = express.Router();
 const uploadsDir = path.join(__dirname, "..", "uploads", "items");
@@ -22,6 +22,7 @@ const storage = multer.diskStorage({
 const upload = multer({ storage });
 
 router.post("/", authMiddleware, upload.single("item_image"), addItem);
+router.post("/convert-pricing", authMiddleware, convertItemPricing);
 router.get("/", authMiddleware, getItems);
 
 module.exports = router;

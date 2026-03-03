@@ -5,6 +5,8 @@ const {
   countConversionsByBaseUnit,
   findConversionByPair,
   findUnitConversionsByUserId,
+  findUnitConversionsByBaseUnit,
+  findUnitsOverviewByUserId,
 } = require("../models/unitModel");
 const { sendSuccess, sendError } = require("../utils/response");
 
@@ -131,9 +133,175 @@ const getUnitConversions = async (req, res) => {
   }
 };
 
+const getUnitConversionsByBase = async (req, res) => {
+  try {
+    const userId = String(req.user?.id || "");
+    const baseUnit = (req.query.base_unit || "").toString().trim();
+    if (!baseUnit) {
+      return sendError(res, { statusCode: 400, message: "base_unit query param is required" });
+    }
+
+    const conversions = await findUnitConversionsByBaseUnit({ userId, baseUnit });
+    return sendSuccess(res, {
+      message: "Unit conversions fetched successfully",
+      data: conversions,
+    });
+  } catch (error) {
+    return sendError(res, {
+      statusCode: 500,
+      message: error.message || "Failed to fetch unit conversions",
+    });
+  }
+};
+
+const getUnitsOverview = async (req, res) => {
+  try {
+    const userId = String(req.user?.id || "");
+    const search = (req.query.search || "").toString().trim();
+    const units = await findUnitsOverviewByUserId({ userId, search });
+    return sendSuccess(res, {
+      message: "Units overview fetched successfully",
+      data: units,
+    });
+  } catch (error) {
+    return sendError(res, {
+      statusCode: 500,
+      message: error.message || "Failed to fetch units overview",
+    });
+  }
+};
+
+const calculateConvertedRate = async (req, res) => {
+  try {
+    const userId = String(req.user?.id || "");
+    const fromUnit = (req.body.from_unit || "").trim();
+    const toUnit = (req.body.to_unit || "").trim();
+    const rate = toNumberOrZero(req.body.rate);
+
+    if (!fromUnit || !toUnit || !rate) {
+      return sendError(res, {
+        statusCode: 400,
+        message: "from_unit, to_unit and rate are required",
+      });
+    }
+
+    if (rate <= 0) {
+      return sendError(res, {
+        statusCode: 400,
+        message: "rate must be greater than 0",
+      });
+    }
+
+    if (fromUnit.toLowerCase() === toUnit.toLowerCase()) {
+      return sendSuccess(res, {
+        message: "Converted rate calculated successfully",
+        data: {
+          from_unit: fromUnit,
+          to_unit: toUnit,
+          input_rate: rate,
+          converted_rate: rate,
+          unit_multiplier: 1,
+          steps: [],
+        },
+      });
+    }
+
+    const conversions = await findUnitConversionsByUserId(userId);
+    const graph = new Map();
+
+    const addEdge = (from, to, multiplier) => {
+      const key = from.toLowerCase();
+      if (!graph.has(key)) graph.set(key, []);
+      graph.get(key).push({
+        unit: to,
+        multiplier,
+      });
+    };
+
+    for (const row of conversions) {
+      const base = String(row.base_unit || "").trim();
+      const secondary = String(row.secondary_unit || "").trim();
+      const baseQty = toNumberOrZero(row.base_unit_qty);
+      const secondaryQty = toNumberOrZero(row.secondary_unit_qty);
+      if (!base || !secondary || baseQty <= 0 || secondaryQty <= 0) continue;
+
+      // 1 base = (secondaryQty/baseQty) secondary
+      const baseToSecondary = secondaryQty / baseQty;
+      const secondaryToBase = baseQty / secondaryQty;
+      addEdge(base, secondary, baseToSecondary);
+      addEdge(secondary, base, secondaryToBase);
+    }
+
+    const start = fromUnit.toLowerCase();
+    const target = toUnit.toLowerCase();
+    const queue = [{ unit: fromUnit, multiplier: 1, steps: [] }];
+    const visited = new Set([start]);
+    let found = null;
+
+    while (queue.length > 0) {
+      const current = queue.shift();
+      const currentKey = current.unit.toLowerCase();
+      const neighbors = graph.get(currentKey) || [];
+      for (const next of neighbors) {
+        const nextKey = next.unit.toLowerCase();
+        if (visited.has(nextKey)) continue;
+
+        const nextState = {
+          unit: next.unit,
+          multiplier: current.multiplier * next.multiplier,
+          steps: [
+            ...current.steps,
+            {
+              from: current.unit,
+              to: next.unit,
+              unit_multiplier: next.multiplier,
+            },
+          ],
+        };
+
+        if (nextKey === target) {
+          found = nextState;
+          break;
+        }
+        visited.add(nextKey);
+        queue.push(nextState);
+      }
+      if (found) break;
+    }
+
+    if (!found || found.multiplier <= 0) {
+      return sendError(res, {
+        statusCode: 404,
+        message: "No conversion path found between from_unit and to_unit",
+      });
+    }
+
+    const convertedRate = rate / found.multiplier;
+    return sendSuccess(res, {
+      message: "Converted rate calculated successfully",
+      data: {
+        from_unit: fromUnit,
+        to_unit: toUnit,
+        input_rate: rate,
+        converted_rate: Number(convertedRate.toFixed(6)),
+        unit_multiplier: Number(found.multiplier.toFixed(6)),
+        steps: found.steps,
+      },
+    });
+  } catch (error) {
+    return sendError(res, {
+      statusCode: 500,
+      message: error.message || "Failed to calculate converted rate",
+    });
+  }
+};
+
 module.exports = {
   addUnit,
   getUnits,
   addUnitConversion,
   getUnitConversions,
+  getUnitConversionsByBase,
+  getUnitsOverview,
+  calculateConvertedRate,
 };

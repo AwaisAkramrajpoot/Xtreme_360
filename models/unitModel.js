@@ -106,6 +106,59 @@ const findUnitConversionsByUserId = async (userId) => {
   return rows;
 };
 
+const findUnitConversionsByBaseUnit = async ({ userId, baseUnit }) => {
+  const query = `
+    SELECT *
+    FROM unit_conversions
+    WHERE user_id = $1
+      AND LOWER(base_unit) = LOWER($2)
+    ORDER BY id DESC;
+  `;
+  const { rows } = await pool.query(query, [userId, baseUnit]);
+  return rows;
+};
+
+const findUnitsOverviewByUserId = async ({ userId, search = "" }) => {
+  const unitsQuery = `
+    SELECT *
+    FROM units
+    WHERE user_id = $1
+      AND (
+        $2::text = ''
+        OR name ILIKE '%' || $2 || '%'
+        OR abbreviation ILIKE '%' || $2 || '%'
+      )
+    ORDER BY id DESC;
+  `;
+  const { rows: units } = await pool.query(unitsQuery, [userId, search]);
+
+  const conversions = await findUnitConversionsByUserId(userId);
+  const grouped = conversions.reduce((acc, item) => {
+    const key = String(item.base_unit || "").trim().toLowerCase();
+    if (!key) return acc;
+    if (!acc[key]) acc[key] = [];
+    acc[key].push(item);
+    return acc;
+  }, {});
+
+  return units.map((unit) => {
+    const unitKey = String(unit.name || "").trim().toLowerCase();
+    const unitConversions = grouped[unitKey] || [];
+    return {
+      ...unit,
+      has_conversion: unitConversions.length > 0,
+      conversions_count: unitConversions.length,
+      conversions: unitConversions.map((row) => ({
+        id: row.id,
+        base_unit: row.base_unit,
+        secondary_unit: row.secondary_unit,
+        base_unit_qty: Number(row.base_unit_qty),
+        secondary_unit_qty: Number(row.secondary_unit_qty),
+      })),
+    };
+  });
+};
+
 module.exports = {
   createUnitsTables,
   createUnit,
@@ -114,4 +167,6 @@ module.exports = {
   countConversionsByBaseUnit,
   findConversionByPair,
   findUnitConversionsByUserId,
+  findUnitConversionsByBaseUnit,
+  findUnitsOverviewByUserId,
 };
