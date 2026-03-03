@@ -11,6 +11,9 @@ const createUsersTable = async () => {
       email VARCHAR(150) UNIQUE NOT NULL,
       phone VARCHAR(30) UNIQUE,
       profile_image TEXT,
+      pin VARCHAR(12),
+      use_fingerprint BOOLEAN DEFAULT FALSE,
+      use_face_recognition BOOLEAN DEFAULT FALSE,
       password_hash TEXT NOT NULL,
       is_verified BOOLEAN DEFAULT FALSE,
       otp_code VARCHAR(10),
@@ -28,6 +31,9 @@ const createUsersTable = async () => {
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS user_id VARCHAR(36) UNIQUE;",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(30) UNIQUE;",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_image TEXT;",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS pin VARCHAR(12);",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS use_fingerprint BOOLEAN DEFAULT FALSE;",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS use_face_recognition BOOLEAN DEFAULT FALSE;",
     "ALTER TABLE users DROP COLUMN IF EXISTS business_type;",
     "ALTER TABLE users DROP COLUMN IF EXISTS business_category;",
     "ALTER TABLE users DROP COLUMN IF EXISTS public_id;",
@@ -83,7 +89,7 @@ const updateUnverifiedSignupByEmail = async ({ name, email, passwordHash, otpCod
 
 const findUserByEmail = async (email) => {
   const query = `
-    SELECT id, user_id, name, email, phone, profile_image, password_hash, is_verified, otp_code, otp_expires_at, otp_purpose, reset_allowed_until
+    SELECT id, user_id, name, email, phone, profile_image, pin, use_fingerprint, use_face_recognition, password_hash, is_verified, otp_code, otp_expires_at, otp_purpose, reset_allowed_until
     FROM users
     WHERE email = $1
     LIMIT 1;
@@ -94,7 +100,7 @@ const findUserByEmail = async (email) => {
 
 const findUserById = async (id) => {
   const query = `
-    SELECT id, user_id, name, email, phone, profile_image, is_verified
+    SELECT id, user_id, name, email, phone, profile_image, pin, use_fingerprint, use_face_recognition, is_verified
     FROM users
     WHERE user_id = $1
     LIMIT 1;
@@ -105,7 +111,7 @@ const findUserById = async (id) => {
 
 const findUserByPhone = async (phone) => {
   const query = `
-    SELECT id, user_id, name, email, phone, profile_image, is_verified
+    SELECT id, user_id, name, email, phone, profile_image, pin, use_fingerprint, use_face_recognition, is_verified
     FROM users
     WHERE phone = $1
     LIMIT 1;
@@ -114,19 +120,37 @@ const findUserByPhone = async (phone) => {
   return rows[0] || null;
 };
 
-const updateUserProfileByUserId = async ({ userId, name, phone, profileImage }) => {
+const updateUserProfileByUserId = ({
+  userId,
+  name,
+  phone,
+  profileImage,
+  pin,
+  useFingerprint,
+  useFaceRecognition,
+}) => {
   const query = `
     UPDATE users
     SET name = COALESCE($1, name),
         phone = COALESCE($2, phone),
         profile_image = COALESCE($3, profile_image),
+        pin = COALESCE($4, pin),
+        use_fingerprint = COALESCE($5, use_fingerprint),
+        use_face_recognition = COALESCE($6, use_face_recognition),
         updated_at = NOW()
-    WHERE user_id = $4
-    RETURNING id, user_id, name, email, phone, profile_image, is_verified;
+    WHERE user_id = $7
+    RETURNING id, user_id, name, email, phone, profile_image, pin, use_fingerprint, use_face_recognition, is_verified;
   `;
-  const values = [name || null, phone || null, profileImage || null, userId];
-  const { rows } = await pool.query(query, values);
-  return rows[0] || null;
+  const values = [
+    name || null,
+    phone || null,
+    profileImage || null,
+    pin || null,
+    typeof useFingerprint === "boolean" ? useFingerprint : null,
+    typeof useFaceRecognition === "boolean" ? useFaceRecognition : null,
+    userId,
+  ];
+  return pool.query(query, values).then(({ rows }) => rows[0] || null);
 };
 
 const updateOtp = async ({ email, otpCode, otpExpiresAt, otpPurpose }) => {

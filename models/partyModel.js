@@ -1,0 +1,109 @@
+const { pool } = require("../config/db");
+
+const createPartiesTable = async () => {
+  const query = `
+    CREATE TABLE IF NOT EXISTS parties (
+      id SERIAL PRIMARY KEY,
+      user_id VARCHAR(36) NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+      opening_date VARCHAR(20),
+      is_active BOOLEAN DEFAULT TRUE,
+      party_type VARCHAR(40),
+      party_category VARCHAR(100),
+      party_name VARCHAR(160) NOT NULL,
+      opening_balance VARCHAR(40),
+      mobile_number VARCHAR(30),
+      country VARCHAR(100),
+      city VARCHAR(100),
+      area VARCHAR(100),
+      zone VARCHAR(100),
+      cnc_number VARCHAR(60),
+      cnc_front_picture TEXT,
+      cnc_back_picture TEXT,
+      address TEXT,
+      emergency_number VARCHAR(30),
+      created_at TIMESTAMP DEFAULT NOW(),
+      updated_at TIMESTAMP DEFAULT NOW()
+    );
+  `;
+  await pool.query(query);
+};
+
+const createParty = async ({
+  userId,
+  openingDate,
+  isActive,
+  partyType,
+  partyCategory,
+  partyName,
+  openingBalance,
+  mobileNumber,
+  country,
+  city,
+  area,
+  zone,
+  cncNumber,
+  cncFrontPicture,
+  cncBackPicture,
+  address,
+  emergencyNumber,
+}) => {
+  const query = `
+    INSERT INTO parties (
+      user_id, opening_date, is_active, party_type, party_category, party_name, opening_balance,
+      mobile_number, country, city, area, zone, cnc_number, cnc_front_picture, cnc_back_picture,
+      address, emergency_number
+    )
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+    RETURNING *;
+  `;
+  const values = [
+    userId,
+    openingDate || null,
+    typeof isActive === "boolean" ? isActive : true,
+    partyType || null,
+    partyCategory || null,
+    partyName,
+    openingBalance || null,
+    mobileNumber || null,
+    country || null,
+    city || null,
+    area || null,
+    zone || null,
+    cncNumber || null,
+    cncFrontPicture || null,
+    cncBackPicture || null,
+    address || null,
+    emergencyNumber || null,
+  ];
+  const { rows } = await pool.query(query, values);
+  return rows[0] || null;
+};
+
+const findPartiesByUserId = async (userId) => {
+  const query = `
+    SELECT *
+    FROM parties
+    WHERE user_id = $1
+    ORDER BY id DESC;
+  `;
+  const { rows } = await pool.query(query, [userId]);
+  return rows;
+};
+
+const deletePartyByIdAndUserId = async ({ id, userId }) => {
+  const query = `
+    DELETE FROM parties
+    WHERE id = $1
+      AND user_id = $2
+    RETURNING id;
+  `;
+  const { rows } = await pool.query(query, [id, userId]);
+  return rows[0] || null;
+};
+
+module.exports = {
+  createPartiesTable,
+  createParty,
+  findPartiesByUserId,
+  deletePartyByIdAndUserId,
+};

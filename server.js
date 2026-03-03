@@ -5,9 +5,21 @@ const path = require("path");
 const { testDbConnection } = require("./config/db");
 const { createUsersTable } = require("./models/userModel");
 const { createBusinessesTable } = require("./models/businessModel");
+const { createEmployeesTable } = require("./models/employeeModel");
+const { createPartiesTable } = require("./models/partyModel");
+const { createItemCatalogTable } = require("./models/itemCatalogModel");
+const { createItemCategoriesTable } = require("./models/itemCategoryModel");
+const { createUnitsTables } = require("./models/unitModel");
+const { createManufacturingTables } = require("./models/manufacturingModel");
 const authRoutes = require("./routes/authRoutes");
 const userRoutes = require("./routes/userRoutes");
 const businessRoutes = require("./routes/businessRoutes");
+const employeeRoutes = require("./routes/employeeRoutes");
+const partyRoutes = require("./routes/partyRoutes");
+const itemCatalogRoutes = require("./routes/itemCatalogRoutes");
+const itemCategoryRoutes = require("./routes/itemCategoryRoutes");
+const unitRoutes = require("./routes/unitRoutes");
+const manufacturingRoutes = require("./routes/manufacturingRoutes");
 const { sendError } = require("./utils/response");
 const { verifyEmailTransport } = require("./services/emailService");
 
@@ -26,6 +38,12 @@ app.get("/", (req, res) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/businesses", businessRoutes);
+app.use("/api/employees", employeeRoutes);
+app.use("/api/parties", partyRoutes);
+app.use("/api/items", itemCatalogRoutes);
+app.use("/api/item-categories", itemCategoryRoutes);
+app.use("/api/units", unitRoutes);
+app.use("/api/manufacturing", manufacturingRoutes);
 
 app.use((req, res) => {
   return sendError(res, { statusCode: 404, message: "Route not found" });
@@ -40,6 +58,12 @@ const startServer = async () => {
     await testDbConnection();
     await createUsersTable();
     await createBusinessesTable();
+    await createEmployeesTable();
+    await createPartiesTable();
+    await createItemCatalogTable();
+    await createItemCategoriesTable();
+    await createUnitsTables();
+    await createManufacturingTables();
     try {
       await verifyEmailTransport();
       console.log("SMTP connected");
@@ -57,4 +81,3 @@ const startServer = async () => {
 };
 
 startServer();
-

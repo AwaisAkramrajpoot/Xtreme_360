@@ -12,6 +12,7 @@ const {
 const { sendSuccess, sendError } = require("../utils/response");
 const { generateOtp, getOtpExpiry } = require("../utils/otp");
 const { sendOtpEmail, sendAccountCreatedEmail } = require("../services/emailService");
+const { addTokenToBlacklist } = require("../utils/tokenBlacklist");
 
 const signToken = (user) =>
   jwt.sign(
@@ -256,10 +257,23 @@ const resetPassword = async (req, res) => {
   }
 };
 
+const logout = async (req, res) => {
+  try {
+    addTokenToBlacklist(req.token, req.user?.exp);
+    return sendSuccess(res, {
+      message: "Logout successful",
+      data: {},
+    });
+  } catch (error) {
+    return sendError(res, { statusCode: 500, message: error.message || "Failed to logout" });
+  }
+};
+
 module.exports = {
   register,
   login,
   forgotPassword,
   verifyOtp,
   resetPassword,
+  logout,
 };
