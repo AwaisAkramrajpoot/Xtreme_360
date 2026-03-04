@@ -18,6 +18,21 @@ const mapUserResponse = (req, user) => ({
   profile_image: toAbsoluteImageUrl(req, user.profile_image),
 });
 
+const mapBusinessResponse = (req, business) => ({
+  ...business,
+  business_logo: toAbsoluteImageUrl(req, business.business_logo),
+});
+
+const parseBooleanOrNull = (value) => {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === "true" || normalized === "1") return true;
+    if (normalized === "false" || normalized === "0") return false;
+  }
+  return null;
+};
+
 const getMe = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -32,7 +47,7 @@ const getMe = async (req, res) => {
       message: "Profile fetched successfully",
       data: {
         ...mapUserResponse(req, user),
-        businesses,
+        businesses: businesses.map((business) => mapBusinessResponse(req, business)),
       },
     });
   } catch (error) {
@@ -52,10 +67,18 @@ const updateMe = async (req, res) => {
     const name = (req.body.name || "").trim();
     const rawPhone = (req.body.phone || "").trim();
     const phone = rawPhone ? rawPhone.replace(/[^\d+]/g, "") : "";
+    const pinRaw = (req.body.pin || "").trim();
+    const pin = pinRaw || null;
+    const useFingerprint = parseBooleanOrNull(req.body.use_fingerprint);
+    const useFaceRecognition = parseBooleanOrNull(req.body.use_face_recognition);
     const phonePattern = /^[+]?[0-9]{7,15}$/;
+    const pinPattern = /^[0-9]{4,6}$/;
 
     if (rawPhone && !phonePattern.test(phone)) {
       return sendError(res, { statusCode: 400, message: "Invalid phone format" });
+    }
+    if (pin && !pinPattern.test(pin)) {
+      return sendError(res, { statusCode: 400, message: "PIN must be 4 to 6 digits" });
     }
 
     if (phone) {
@@ -74,6 +97,9 @@ const updateMe = async (req, res) => {
       name: name || null,
       phone: phone || null,
       profileImage,
+      pin,
+      useFingerprint,
+      useFaceRecognition,
     });
 
     return sendSuccess(res, {
@@ -89,4 +115,3 @@ module.exports = {
   getMe,
   updateMe,
 };
-
