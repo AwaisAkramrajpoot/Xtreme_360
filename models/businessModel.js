@@ -82,7 +82,7 @@ const createBusiness = async ({
       user_id, name, email, type, category, person_name, address, description, mobile_number, business_signature, business_logo
     )
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-    RETURNING id, user_id, name, email, type, category, person_name, address, description, mobile_number, business_signature, business_logo;
+    RETURNING id, user_id, name, email, type, category, person_name, address, description, mobile_number, business_signature, business_logo, created_at, updated_at;
   `;
   const values = [
     userId,
@@ -103,7 +103,7 @@ const createBusiness = async ({
 
 const findBusinessesByUserId = async (userId) => {
   const query = `
-    SELECT id, user_id, name, email, type, category, person_name, address, description, mobile_number, business_signature, business_logo
+    SELECT id, user_id, name, email, type, category, person_name, address, description, mobile_number, business_signature, business_logo, created_at, updated_at
     FROM businesses
     WHERE user_id = $1
     ORDER BY id DESC;
@@ -114,7 +114,7 @@ const findBusinessesByUserId = async (userId) => {
 
 const findLatestBusinessByUserId = async (userId) => {
   const query = `
-    SELECT id, user_id, name, email, type, category, person_name, address, description, mobile_number, business_signature, business_logo
+    SELECT id, user_id, name, email, type, category, person_name, address, description, mobile_number, business_signature, business_logo, created_at, updated_at
     FROM businesses
     WHERE user_id = $1
     ORDER BY id DESC
@@ -126,7 +126,7 @@ const findLatestBusinessByUserId = async (userId) => {
 
 const findBusinessByIdAndUserId = async ({ id, userId }) => {
   const query = `
-    SELECT id, user_id, name, email, type, category, person_name, address, description, mobile_number, business_signature, business_logo
+    SELECT id, user_id, name, email, type, category, person_name, address, description, mobile_number, business_signature, business_logo, created_at, updated_at
     FROM businesses
     WHERE id = $1
       AND user_id = $2
@@ -165,7 +165,7 @@ const updateBusinessByIdAndUserId = async ({
         updated_at = NOW()
     WHERE id = $11
       AND user_id = $12
-    RETURNING id, user_id, name, email, type, category, person_name, address, description, mobile_number, business_signature, business_logo;
+    RETURNING id, user_id, name, email, type, category, person_name, address, description, mobile_number, business_signature, business_logo, created_at, updated_at;
   `;
 
   const values = [
@@ -195,4 +195,3 @@ module.exports = {
   findBusinessByIdAndUserId,
   updateBusinessByIdAndUserId,
 };
-

@@ -4,6 +4,7 @@ const path = require("path");
 const multer = require("multer");
 const authMiddleware = require("../middleware/authMiddleware");
 const { getMe, updateMe } = require("../controllers/userController");
+const { sendError } = require("../utils/response");
 
 const router = express.Router();
 const uploadsDir = path.join(__dirname, "..", "uploads", "profiles");
@@ -19,10 +20,38 @@ const storage = multer.diskStorage({
   },
 });
 
-const upload = multer({ storage });
+const upload = multer({
+  storage,
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (file.mimetype.startsWith("image/")) {
+      cb(null, true);
+      return;
+    }
+    cb(new Error("Only image files are allowed"));
+  },
+});
+
+const handleProfileUpload = (req, res, next) => {
+  upload.single("profile_image")(req, res, (err) => {
+    if (!err) {
+      next();
+      return;
+    }
+
+    if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
+      return sendError(res, { statusCode: 400, message: "Image must be 5 MB or smaller" });
+    }
+
+    return sendError(res, {
+      statusCode: 400,
+      message: err.message || "Invalid profile image upload",
+    });
+  });
+};
 
 router.get("/me", authMiddleware, getMe);
-router.patch("/me", authMiddleware, upload.single("profile_image"), updateMe);
+router.patch("/me", authMiddleware, handleProfileUpload, updateMe);
 
 module.exports = router;
 

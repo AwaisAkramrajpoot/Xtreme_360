@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const { createItem, findItemsByUserId } = require("../models/itemCatalogModel");
 const { findUnitConversionsByUserId } = require("../models/unitModel");
 const { sendSuccess, sendError } = require("../utils/response");
@@ -17,6 +18,14 @@ const mapItemResponse = (req, item) => ({
 const toNumberOrZero = (value) => {
   const num = Number(value);
   return Number.isFinite(num) ? num : 0;
+};
+
+const generateItemCode = () => {
+  let code = "";
+  for (let i = 0; i < 16; i += 1) {
+    code += String(crypto.randomInt(0, 10));
+  }
+  return code;
 };
 
 const buildConversionGraph = (conversions) => {
@@ -95,7 +104,7 @@ const addItem = async (req, res) => {
       userId,
       itemType,
       itemName,
-      itemCode: (req.body.item_code || "").trim(),
+      itemCode: (req.body.item_code || "").trim() || generateItemCode(),
       itemUnit: (req.body.item_unit || "").trim(),
       itemCategory: (req.body.item_category || "").trim(),
       description: (req.body.description || "").trim(),

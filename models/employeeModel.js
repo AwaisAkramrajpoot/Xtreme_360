@@ -110,9 +110,86 @@ const deleteEmployeeByIdAndUserId = async ({ id, userId }) => {
   return rows[0] || null;
 };
 
+const updateEmployeeByIdAndUserId = async ({
+  id,
+  userId,
+  openingDate,
+  joiningDate,
+  employeeName,
+  fatherName,
+  dateOfBirth,
+  mobileNumber,
+  country,
+  city,
+  area,
+  zone,
+  cncNumber,
+  cncFrontPicture,
+  cncBackPicture,
+  address,
+  department,
+  designation,
+  basicSalary,
+  allowance,
+  deduction,
+}) => {
+  const query = `
+    UPDATE employees
+    SET opening_date = COALESCE($3, opening_date),
+        joining_date = COALESCE($4, joining_date),
+        employee_name = COALESCE($5, employee_name),
+        father_name = COALESCE($6, father_name),
+        date_of_birth = COALESCE($7, date_of_birth),
+        mobile_number = COALESCE($8, mobile_number),
+        country = COALESCE($9, country),
+        city = COALESCE($10, city),
+        area = COALESCE($11, area),
+        zone = COALESCE($12, zone),
+        cnc_number = COALESCE($13, cnc_number),
+        cnc_front_picture = COALESCE($14, cnc_front_picture),
+        cnc_back_picture = COALESCE($15, cnc_back_picture),
+        address = COALESCE($16, address),
+        department = COALESCE($17, department),
+        designation = COALESCE($18, designation),
+        basic_salary = COALESCE($19, basic_salary),
+        allowance = COALESCE($20, allowance),
+        deduction = COALESCE($21, deduction),
+        updated_at = NOW()
+    WHERE id = $1
+      AND user_id = $2
+    RETURNING *;
+  `;
+  const values = [
+    id,
+    userId,
+    openingDate || null,
+    joiningDate || null,
+    employeeName || null,
+    fatherName || null,
+    dateOfBirth || null,
+    mobileNumber || null,
+    country || null,
+    city || null,
+    area || null,
+    zone || null,
+    cncNumber || null,
+    cncFrontPicture || null,
+    cncBackPicture || null,
+    address || null,
+    department || null,
+    designation || null,
+    basicSalary || null,
+    allowance || null,
+    deduction || null,
+  ];
+  const { rows } = await pool.query(query, values);
+  return rows[0] || null;
+};
+
 module.exports = {
   createEmployeesTable,
   createEmployee,
   findEmployeesByUserId,
   deleteEmployeeByIdAndUserId,
+  updateEmployeeByIdAndUserId,
 };

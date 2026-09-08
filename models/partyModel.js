@@ -101,9 +101,77 @@ const deletePartyByIdAndUserId = async ({ id, userId }) => {
   return rows[0] || null;
 };
 
+const updatePartyByIdAndUserId = async ({
+  id,
+  userId,
+  openingDate,
+  isActive,
+  partyType,
+  partyCategory,
+  partyName,
+  openingBalance,
+  mobileNumber,
+  country,
+  city,
+  area,
+  zone,
+  cncNumber,
+  cncFrontPicture,
+  cncBackPicture,
+  address,
+  emergencyNumber,
+}) => {
+  const query = `
+    UPDATE parties
+    SET opening_date = COALESCE($3, opening_date),
+        is_active = COALESCE($4, is_active),
+        party_type = COALESCE($5, party_type),
+        party_category = COALESCE($6, party_category),
+        party_name = COALESCE($7, party_name),
+        opening_balance = COALESCE($8, opening_balance),
+        mobile_number = COALESCE($9, mobile_number),
+        country = COALESCE($10, country),
+        city = COALESCE($11, city),
+        area = COALESCE($12, area),
+        zone = COALESCE($13, zone),
+        cnc_number = COALESCE($14, cnc_number),
+        cnc_front_picture = COALESCE($15, cnc_front_picture),
+        cnc_back_picture = COALESCE($16, cnc_back_picture),
+        address = COALESCE($17, address),
+        emergency_number = COALESCE($18, emergency_number),
+        updated_at = NOW()
+    WHERE id = $1
+      AND user_id = $2
+    RETURNING *;
+  `;
+  const values = [
+    id,
+    userId,
+    openingDate || null,
+    typeof isActive === "boolean" ? isActive : null,
+    partyType || null,
+    partyCategory || null,
+    partyName || null,
+    openingBalance || null,
+    mobileNumber || null,
+    country || null,
+    city || null,
+    area || null,
+    zone || null,
+    cncNumber || null,
+    cncFrontPicture || null,
+    cncBackPicture || null,
+    address || null,
+    emergencyNumber || null,
+  ];
+  const { rows } = await pool.query(query, values);
+  return rows[0] || null;
+};
+
 module.exports = {
   createPartiesTable,
   createParty,
   findPartiesByUserId,
   deletePartyByIdAndUserId,
+  updatePartyByIdAndUserId,
 };

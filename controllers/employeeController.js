@@ -2,6 +2,7 @@ const {
   createEmployee,
   findEmployeesByUserId,
   deleteEmployeeByIdAndUserId,
+  updateEmployeeByIdAndUserId,
 } = require("../models/employeeModel");
 const { sendSuccess, sendError } = require("../utils/response");
 
@@ -101,8 +102,66 @@ const deleteEmployee = async (req, res) => {
   }
 };
 
+const updateEmployee = async (req, res) => {
+  try {
+    const userId = String(req.user?.id || "");
+    const id = Number(req.params.employeeId || 0);
+    const files = req.files || {};
+
+    if (!id) {
+      return sendError(res, { statusCode: 400, message: "Invalid employee id" });
+    }
+
+    const employeeName = (req.body.employee_name || "").trim();
+    const mobileNumber = (req.body.mobile_number || "").trim();
+
+    if (!employeeName || !mobileNumber) {
+      return sendError(res, { statusCode: 400, message: "employee_name and mobile_number are required" });
+    }
+
+    const frontFile = files.cnc_front_picture?.[0];
+    const backFile = files.cnc_back_picture?.[0];
+
+    const employee = await updateEmployeeByIdAndUserId({
+      id,
+      userId,
+      openingDate: (req.body.opening_date || "").trim(),
+      joiningDate: (req.body.joining_date || "").trim(),
+      employeeName,
+      fatherName: (req.body.father_name || "").trim(),
+      dateOfBirth: (req.body.date_of_birth || "").trim(),
+      mobileNumber,
+      country: (req.body.country || "").trim(),
+      city: (req.body.city || "").trim(),
+      area: (req.body.area || "").trim(),
+      zone: (req.body.zone || "").trim(),
+      cncNumber: (req.body.cnc_number || "").trim(),
+      cncFrontPicture: frontFile ? `/uploads/employees/${frontFile.filename}` : null,
+      cncBackPicture: backFile ? `/uploads/employees/${backFile.filename}` : null,
+      address: (req.body.address || "").trim(),
+      department: (req.body.department || "").trim(),
+      designation: (req.body.designation || "").trim(),
+      basicSalary: (req.body.basic_salary || "").trim(),
+      allowance: (req.body.allowance || "").trim(),
+      deduction: (req.body.deduction || "").trim(),
+    });
+
+    if (!employee) {
+      return sendError(res, { statusCode: 404, message: "Employee not found" });
+    }
+
+    return sendSuccess(res, {
+      message: "Employee updated successfully",
+      data: mapEmployeeResponse(req, employee),
+    });
+  } catch (error) {
+    return sendError(res, { statusCode: 500, message: error.message || "Failed to update employee" });
+  }
+};
+
 module.exports = {
   addEmployee,
   getEmployees,
   deleteEmployee,
+  updateEmployee,
 };

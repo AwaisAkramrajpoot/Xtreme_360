@@ -2,6 +2,7 @@ const {
   createParty,
   findPartiesByUserId,
   deletePartyByIdAndUserId,
+  updatePartyByIdAndUserId,
 } = require("../models/partyModel");
 const { sendSuccess, sendError } = require("../utils/response");
 
@@ -106,8 +107,61 @@ const deleteParty = async (req, res) => {
   }
 };
 
+const updateParty = async (req, res) => {
+  try {
+    const userId = String(req.user?.id || "");
+    const id = Number(req.params.partyId || 0);
+    const files = req.files || {};
+
+    if (!id) {
+      return sendError(res, { statusCode: 400, message: "Invalid party id" });
+    }
+
+    const partyName = (req.body.party_name || "").trim();
+    if (!partyName) {
+      return sendError(res, { statusCode: 400, message: "party_name is required" });
+    }
+
+    const frontFile = files.cnc_front_picture?.[0];
+    const backFile = files.cnc_back_picture?.[0];
+
+    const party = await updatePartyByIdAndUserId({
+      id,
+      userId,
+      openingDate: (req.body.opening_date || "").trim(),
+      isActive: parseBooleanOrNull(req.body.is_active),
+      partyType: (req.body.party_type || "").trim(),
+      partyCategory: (req.body.party_category || "").trim(),
+      partyName,
+      openingBalance: (req.body.opening_balance || "").trim(),
+      mobileNumber: (req.body.mobile_number || "").trim(),
+      country: (req.body.country || "").trim(),
+      city: (req.body.city || "").trim(),
+      area: (req.body.area || "").trim(),
+      zone: (req.body.zone || "").trim(),
+      cncNumber: (req.body.cnc_number || "").trim(),
+      cncFrontPicture: frontFile ? `/uploads/parties/${frontFile.filename}` : null,
+      cncBackPicture: backFile ? `/uploads/parties/${backFile.filename}` : null,
+      address: (req.body.address || "").trim(),
+      emergencyNumber: (req.body.emergency_number || "").trim(),
+    });
+
+    if (!party) {
+      return sendError(res, { statusCode: 404, message: "Party not found" });
+    }
+
+    return sendSuccess(res, {
+      message: "Party updated successfully",
+      data: mapPartyResponse(req, party),
+    });
+  } catch (error) {
+    return sendError(res, { statusCode: 500, message: error.message || "Failed to update party" });
+  }
+};
+
 module.exports = {
   addParty,
   getParties,
   deleteParty,
+  updateParty,
 };

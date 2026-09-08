@@ -100,7 +100,7 @@ const findUserByEmail = async (email) => {
 
 const findUserById = async (id) => {
   const query = `
-    SELECT id, user_id, name, email, phone, profile_image, pin, use_fingerprint, use_face_recognition, is_verified
+    SELECT id, user_id, name, email, phone, profile_image, pin, use_fingerprint, use_face_recognition, is_verified, created_at, updated_at
     FROM users
     WHERE user_id = $1
     LIMIT 1;
@@ -139,7 +139,7 @@ const updateUserProfileByUserId = ({
         use_face_recognition = COALESCE($6, use_face_recognition),
         updated_at = NOW()
     WHERE user_id = $7
-    RETURNING id, user_id, name, email, phone, profile_image, pin, use_fingerprint, use_face_recognition, is_verified;
+    RETURNING id, user_id, name, email, phone, profile_image, pin, use_fingerprint, use_face_recognition, is_verified, created_at, updated_at;
   `;
   const values = [
     name || null,

@@ -7,6 +7,7 @@ const {
   addEmployee,
   getEmployees,
   deleteEmployee,
+  updateEmployee,
 } = require("../controllers/employeeController");
 
 const router = express.Router();
@@ -24,17 +25,14 @@ const storage = multer.diskStorage({
 });
 
 const upload = multer({ storage });
+const uploadFields = upload.fields([
+  { name: "cnc_front_picture", maxCount: 1 },
+  { name: "cnc_back_picture", maxCount: 1 },
+]);
 
-router.post(
-  "/",
-  authMiddleware,
-  upload.fields([
-    { name: "cnc_front_picture", maxCount: 1 },
-    { name: "cnc_back_picture", maxCount: 1 },
-  ]),
-  addEmployee
-);
+router.post("/", authMiddleware, uploadFields, addEmployee);
 router.get("/", authMiddleware, getEmployees);
+router.patch("/:employeeId", authMiddleware, uploadFields, updateEmployee);
 router.delete("/:employeeId", authMiddleware, deleteEmployee);
 
 module.exports = router;

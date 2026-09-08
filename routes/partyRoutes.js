@@ -7,6 +7,7 @@ const {
   addParty,
   getParties,
   deleteParty,
+  updateParty,
 } = require("../controllers/partyController");
 
 const router = express.Router();
@@ -24,17 +25,14 @@ const storage = multer.diskStorage({
 });
 
 const upload = multer({ storage });
+const uploadFields = upload.fields([
+  { name: "cnc_front_picture", maxCount: 1 },
+  { name: "cnc_back_picture", maxCount: 1 },
+]);
 
-router.post(
-  "/",
-  authMiddleware,
-  upload.fields([
-    { name: "cnc_front_picture", maxCount: 1 },
-    { name: "cnc_back_picture", maxCount: 1 },
-  ]),
-  addParty
-);
+router.post("/", authMiddleware, uploadFields, addParty);
 router.get("/", authMiddleware, getParties);
+router.patch("/:partyId", authMiddleware, uploadFields, updateParty);
 router.delete("/:partyId", authMiddleware, deleteParty);
 
 module.exports = router;

@@ -11,6 +11,9 @@ const { createItemCatalogTable } = require("./models/itemCatalogModel");
 const { createItemCategoriesTable } = require("./models/itemCategoryModel");
 const { createUnitsTables } = require("./models/unitModel");
 const { createManufacturingTables } = require("./models/manufacturingModel");
+const { createExpenseCategoriesTable, createExpensesTable } = require("./models/expenseModel");
+const { createSalesTables } = require("./models/salesModel");
+const { createUserSettingsTable } = require("./models/settingsModel");
 const authRoutes = require("./routes/authRoutes");
 const userRoutes = require("./routes/userRoutes");
 const businessRoutes = require("./routes/businessRoutes");
@@ -20,6 +23,16 @@ const itemCatalogRoutes = require("./routes/itemCatalogRoutes");
 const itemCategoryRoutes = require("./routes/itemCategoryRoutes");
 const unitRoutes = require("./routes/unitRoutes");
 const manufacturingRoutes = require("./routes/manufacturingRoutes");
+const expenseRoutes = require("./routes/expenseRoutes");
+const {
+  quotationRoutes,
+  saleOrderRoutes,
+  salesInvoiceRoutes,
+  paymentInRoutes,
+  salesReturnRoutes,
+  deliveryNoteRoutes,
+} = require("./routes/salesRoutes");
+const settingsRoutes = require("./routes/settingsRoutes");
 const { sendError } = require("./utils/response");
 const { verifyEmailTransport } = require("./services/emailService");
 
@@ -44,6 +57,14 @@ app.use("/api/items", itemCatalogRoutes);
 app.use("/api/item-categories", itemCategoryRoutes);
 app.use("/api/units", unitRoutes);
 app.use("/api/manufacturing", manufacturingRoutes);
+app.use("/api/expenses", expenseRoutes);
+app.use("/api/quotations", quotationRoutes);
+app.use("/api/sale-orders", saleOrderRoutes);
+app.use("/api/sales-invoices", salesInvoiceRoutes);
+app.use("/api/payment-ins", paymentInRoutes);
+app.use("/api/sales-returns", salesReturnRoutes);
+app.use("/api/delivery-notes", deliveryNoteRoutes);
+app.use("/api/settings", settingsRoutes);
 
 app.use((req, res) => {
   return sendError(res, { statusCode: 404, message: "Route not found" });
@@ -64,6 +85,10 @@ const startServer = async () => {
     await createItemCategoriesTable();
     await createUnitsTables();
     await createManufacturingTables();
+    await createExpenseCategoriesTable();
+    await createExpensesTable();
+    await createSalesTables();
+    await createUserSettingsTable();
     try {
       await verifyEmailTransport();
       console.log("SMTP connected");
