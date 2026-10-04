@@ -6,6 +6,7 @@ const {
   deleteExpenseCategory,
   addExpense,
   getExpenses,
+  getNextExpenseNo,
   updateExpense,
   deleteExpense,
 } = require("../controllers/expenseController");
@@ -20,6 +21,7 @@ router.delete("/categories/:categoryId", authMiddleware, deleteExpenseCategory);
 /* expenses */
 router.post("/", authMiddleware, addExpense);
 router.get("/", authMiddleware, getExpenses);
+router.get("/next-number", authMiddleware, getNextExpenseNo);
 router.patch("/:expenseId", authMiddleware, updateExpense);
 router.delete("/:expenseId", authMiddleware, deleteExpense);
 

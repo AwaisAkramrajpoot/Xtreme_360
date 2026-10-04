@@ -1,13 +1,41 @@
 const { pool } = require("../config/db");
+const { addToBin } = require("./recycleBinModel");
 
+/**
+ * Document types stored in sales_documents.
+ * - isInvoice: tracks received_amount / balance_due / payment status.
+ * - settles: payment types reduce the balance of this invoice type via linked_invoice_id.
+ * - stockEffect: +1 adds item stock, -1 removes it (reversed on edit/delete).
+ */
 const DOC_TYPES = {
   quotation: { prefix: "QT", defaultStatus: "draft" },
   sale_order: { prefix: "SO", defaultStatus: "open" },
-  sales_invoice: { prefix: "INV", defaultStatus: "unpaid" },
-  payment_in: { prefix: "RCV", defaultStatus: "received" },
-  sales_return: { prefix: "CN", defaultStatus: "draft" },
+  sales_invoice: { prefix: "INV", defaultStatus: "unpaid", isInvoice: true },
+  payment_in: { prefix: "RCV", defaultStatus: "received", settles: "sales_invoice" },
+  sales_return: { prefix: "CN", defaultStatus: "draft", stockEffect: 1 },
   delivery_note: { prefix: "DN", defaultStatus: "pending" },
+  purchase_order: { prefix: "PO", defaultStatus: "open" },
+  purchase_bill: { prefix: "PB", defaultStatus: "unpaid", isInvoice: true, stockEffect: 1 },
+  payment_out: { prefix: "PAY", defaultStatus: "paid", settles: "purchase_bill" },
+  purchase_return: { prefix: "DR", defaultStatus: "draft", stockEffect: -1 },
 };
+
+const DOC_LABELS = {
+  quotation: "Quotation",
+  sale_order: "Sale Order",
+  sales_invoice: "Sales Invoice",
+  payment_in: "Payment In",
+  sales_return: "Sales Return",
+  delivery_note: "Delivery Note",
+  purchase_order: "Purchase Order",
+  purchase_bill: "Purchase Bill",
+  payment_out: "Payment Out",
+  purchase_return: "Purchase Return",
+};
+
+const isInvoiceType = (docType) => Boolean(DOC_TYPES[docType]?.isInvoice);
+const settledTypeOf = (docType) => DOC_TYPES[docType]?.settles || null;
+const stockEffectOf = (docType) => DOC_TYPES[docType]?.stockEffect || 0;
 
 const createSalesTables = async () => {
   await pool.query(`
@@ -69,6 +97,80 @@ const createSalesTables = async () => {
     CREATE INDEX IF NOT EXISTS idx_sales_documents_user_type
     ON sales_documents (user_id, doc_type);
   `);
+
+  // POS / channel extensions (safe on existing DBs)
+  await pool.query(`ALTER TABLE sales_documents ADD COLUMN IF NOT EXISTS channel VARCHAR(40) DEFAULT 'sales'`);
+  await pool.query(`ALTER TABLE sales_documents ADD COLUMN IF NOT EXISTS order_type VARCHAR(40)`);
+  await pool.query(`ALTER TABLE sales_documents ADD COLUMN IF NOT EXISTS payments_json TEXT`);
+
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS idx_sales_documents_user_channel
+    ON sales_documents (user_id, channel);
+  `);
+};
+
+const serializePayments = (raw) => {
+  if (raw == null || raw === "") return null;
+  if (typeof raw === "string") {
+    try {
+      JSON.parse(raw);
+      return raw;
+    } catch {
+      return null;
+    }
+  }
+  try {
+    return JSON.stringify(raw);
+  } catch {
+    return null;
+  }
+};
+
+const adjustStock = async (client, userId, items, multiplier) => {
+  for (const item of items) {
+    if (!item.item_id) continue;
+    const qty = toNumber(item.quantity, 0) * multiplier;
+    if (!qty) continue;
+    await client.query(
+      `
+        UPDATE item_catalog
+        SET opening_stock = COALESCE(opening_stock, 0) + $1,
+            updated_at = NOW()
+        WHERE id = $2 AND user_id = $3
+      `,
+      [qty, item.item_id, userId]
+    );
+  }
+};
+
+/**
+ * Adds (delta > 0) or removes (delta < 0) a payment against an invoice / bill and
+ * recomputes its balance and payment status.
+ */
+const applyPaymentToInvoice = async (client, { userId, invoiceType, invoiceId, delta }) => {
+  if (!invoiceType || !invoiceId || !delta) return;
+  await client.query(
+    `
+      UPDATE sales_documents
+      SET
+        received_amount = GREATEST(0, LEAST(total_amount, COALESCE(received_amount, 0) + $1)),
+        balance_due = GREATEST(total_amount - GREATEST(0, COALESCE(received_amount, 0) + $1), 0),
+        payment_status = CASE
+          WHEN COALESCE(received_amount, 0) + $1 <= 0 THEN 'unpaid'
+          WHEN COALESCE(received_amount, 0) + $1 >= total_amount THEN 'paid'
+          ELSE 'partial'
+        END,
+        status = CASE
+          WHEN status = 'cancelled' THEN status
+          WHEN COALESCE(received_amount, 0) + $1 >= total_amount THEN 'paid'
+          WHEN COALESCE(received_amount, 0) + $1 > 0 THEN 'partial'
+          ELSE 'unpaid'
+        END,
+        updated_at = NOW()
+      WHERE id = $2 AND user_id = $3 AND doc_type = $4
+    `,
+    [delta, invoiceId, userId, invoiceType]
+  );
 };
 
 const toNumber = (value, fallback = 0) => {
@@ -257,18 +359,17 @@ const createSalesDocument = async ({
     const totals = summarizeItems(normalizedItems);
     const docNo = requestedDocNo || (await nextDocNo(client, userId, docType));
 
-    const receivedAmount = toNumber(payload.received_amount ?? payload.receivedAmount, 0);
-    const totalAmount =
-      docType === "payment_in"
-        ? toNumber(payload.total_amount ?? payload.totalAmount ?? totals.totalAmount, 0)
-        : totals.totalAmount || toNumber(payload.total_amount ?? payload.totalAmount, 0);
-    const balanceDue =
-      docType === "sales_invoice"
-        ? Number(Math.max(totalAmount - receivedAmount, 0).toFixed(2))
-        : toNumber(payload.balance_due ?? payload.balanceDue, 0);
+    let receivedAmount = toNumber(payload.received_amount ?? payload.receivedAmount, 0);
+    const totalAmount = settledTypeOf(docType)
+      ? toNumber(payload.total_amount ?? payload.totalAmount ?? totals.totalAmount, 0)
+      : totals.totalAmount || toNumber(payload.total_amount ?? payload.totalAmount, 0);
+    if (isInvoiceType(docType)) receivedAmount = Math.min(Math.max(receivedAmount, 0), totalAmount);
+    const balanceDue = isInvoiceType(docType)
+      ? Number(Math.max(totalAmount - receivedAmount, 0).toFixed(2))
+      : toNumber(payload.balance_due ?? payload.balanceDue, 0);
 
     let paymentStatus = payload.payment_status || payload.paymentStatus || null;
-    if (docType === "sales_invoice") {
+    if (isInvoiceType(docType)) {
       if (receivedAmount <= 0) paymentStatus = "unpaid";
       else if (receivedAmount >= totalAmount) paymentStatus = "paid";
       else paymentStatus = "partial";
@@ -276,8 +377,12 @@ const createSalesDocument = async ({
 
     const status =
       (payload.status || "").trim() ||
-      (docType === "sales_invoice" ? paymentStatus : DOC_TYPES[docType]?.defaultStatus) ||
+      (isInvoiceType(docType) ? paymentStatus : DOC_TYPES[docType]?.defaultStatus) ||
       "draft";
+
+    const paymentsJson = serializePayments(payload.payments_json ?? payload.paymentsJson ?? payload.payments);
+    const channel = (payload.channel || "sales").trim() || "sales";
+    const orderType = (payload.order_type || payload.orderType || "").trim() || null;
 
     const { rows } = await client.query(
       `
@@ -286,13 +391,15 @@ const createSalesDocument = async ({
           status, payment_status, payment_mode, bank_account, reference_no,
           source_doc_id, source_doc_type, linked_invoice_id, notes, terms,
           delivery_address, transporter, vehicle_no,
-          subtotal, discount_total, tax_total, total_amount, received_amount, balance_due
+          subtotal, discount_total, tax_total, total_amount, received_amount, balance_due,
+          channel, order_type, payments_json
         ) VALUES (
           $1,$2,$3,$4,$5,$6,$7,
           $8,$9,$10,$11,$12,
           $13,$14,$15,$16,$17,
           $18,$19,$20,
-          $21,$22,$23,$24,$25,$26
+          $21,$22,$23,$24,$25,$26,
+          $27,$28,$29
         )
         RETURNING *
       `,
@@ -323,6 +430,9 @@ const createSalesDocument = async ({
         totalAmount,
         receivedAmount,
         balanceDue,
+        channel,
+        orderType,
+        paymentsJson,
       ]
     );
 
@@ -331,46 +441,30 @@ const createSalesDocument = async ({
       await insertItems(client, document.id, normalizedItems);
     }
 
-    // Payment In → update linked invoice balances
+    // Payment In / Payment Out → reduce the linked invoice / bill balance
     const linkedInvoiceId = payload.linked_invoice_id ?? payload.linkedInvoiceId;
-    if (docType === "payment_in" && linkedInvoiceId && totalAmount > 0) {
-      await client.query(
-        `
-          UPDATE sales_documents
-          SET
-            received_amount = LEAST(total_amount, COALESCE(received_amount, 0) + $1),
-            balance_due = GREATEST(total_amount - (COALESCE(received_amount, 0) + $1), 0),
-            payment_status = CASE
-              WHEN COALESCE(received_amount, 0) + $1 <= 0 THEN 'unpaid'
-              WHEN COALESCE(received_amount, 0) + $1 >= total_amount THEN 'paid'
-              ELSE 'partial'
-            END,
-            status = CASE
-              WHEN COALESCE(received_amount, 0) + $1 >= total_amount THEN 'paid'
-              WHEN COALESCE(received_amount, 0) + $1 > 0 THEN 'partial'
-              ELSE status
-            END,
-            updated_at = NOW()
-          WHERE id = $2 AND user_id = $3 AND doc_type = 'sales_invoice'
-        `,
-        [totalAmount, linkedInvoiceId, userId]
-      );
+    if (settledTypeOf(docType) && linkedInvoiceId && totalAmount > 0) {
+      await applyPaymentToInvoice(client, {
+        userId,
+        invoiceType: settledTypeOf(docType),
+        invoiceId: linkedInvoiceId,
+        delta: totalAmount,
+      });
     }
 
-    // Sales return → add stock back when item_id present
-    if (docType === "sales_return") {
-      for (const item of normalizedItems) {
-        if (!item.item_id) continue;
-        await client.query(
-          `
-            UPDATE item_catalog
-            SET opening_stock = COALESCE(opening_stock, 0) + $1,
-                updated_at = NOW()
-            WHERE id = $2 AND user_id = $3
-          `,
-          [item.quantity, item.item_id, userId]
-        );
-      }
+    // Returns and purchase bills move stock for catalogue items
+    if (stockEffectOf(docType)) {
+      await adjustStock(client, userId, normalizedItems, stockEffectOf(docType));
+    }
+
+    // POS / explicit stock deduction on finalized invoices
+    if (
+      docType === "sales_invoice" &&
+      options.deductStock === true &&
+      status !== "held" &&
+      normalizedItems.length
+    ) {
+      await adjustStock(client, userId, normalizedItems, -1);
     }
 
     await client.query("COMMIT");
@@ -446,27 +540,47 @@ const updateSalesDocument = async ({ userId, docType, id, payload, items, option
       : (existing.items || []).map((item) => computeLine(item, options));
     const totals = summarizeItems(normalizedItems);
 
-    const receivedAmount = toNumber(
+    let receivedAmount = toNumber(
       payload.received_amount ?? payload.receivedAmount ?? existing.received_amount,
       0
     );
-    const totalAmount =
-      docType === "payment_in"
-        ? toNumber(payload.total_amount ?? payload.totalAmount ?? totals.totalAmount, existing.total_amount)
-        : totals.totalAmount;
-    const balanceDue =
-      docType === "sales_invoice"
-        ? Number(Math.max(totalAmount - receivedAmount, 0).toFixed(2))
-        : toNumber(payload.balance_due ?? payload.balanceDue ?? existing.balance_due, 0);
+    const totalAmount = settledTypeOf(docType)
+      ? toNumber(payload.total_amount ?? payload.totalAmount ?? totals.totalAmount, existing.total_amount)
+      : totals.totalAmount;
+    if (isInvoiceType(docType)) receivedAmount = Math.min(Math.max(receivedAmount, 0), totalAmount);
+    const balanceDue = isInvoiceType(docType)
+      ? Number(Math.max(totalAmount - receivedAmount, 0).toFixed(2))
+      : toNumber(payload.balance_due ?? payload.balanceDue ?? existing.balance_due, 0);
 
     let paymentStatus = payload.payment_status || payload.paymentStatus || existing.payment_status;
-    if (docType === "sales_invoice") {
+    if (isInvoiceType(docType)) {
       if (receivedAmount <= 0) paymentStatus = "unpaid";
       else if (receivedAmount >= totalAmount) paymentStatus = "paid";
       else paymentStatus = "partial";
     }
 
-    const status = (payload.status || existing.status || "").trim();
+    const requestedStatus = (payload.status || "").trim();
+    let status = requestedStatus || (existing.status || "").trim();
+    // Completing a held POS/invoice sale → move to payment status
+    if (
+      docType === "sales_invoice" &&
+      String(existing.status || "").toLowerCase() === "held" &&
+      requestedStatus.toLowerCase() !== "held"
+    ) {
+      status = paymentStatus || "unpaid";
+    } else if (isInvoiceType(docType) && !requestedStatus) {
+      status = paymentStatus || status || "unpaid";
+    }
+
+    const wasHeld = String(existing.status || "").toLowerCase() === "held";
+    const paymentsJson = Object.prototype.hasOwnProperty.call(payload, "payments") ||
+      Object.prototype.hasOwnProperty.call(payload, "payments_json") ||
+      Object.prototype.hasOwnProperty.call(payload, "paymentsJson")
+      ? serializePayments(payload.payments_json ?? payload.paymentsJson ?? payload.payments)
+      : existing.payments_json;
+    const channel = (payload.channel || existing.channel || "sales").trim() || "sales";
+    const orderType =
+      (payload.order_type || payload.orderType || existing.order_type || "").trim() || null;
 
     const { rows } = await client.query(
       `
@@ -495,8 +609,11 @@ const updateSalesDocument = async ({ userId, docType, id, payload, items, option
           total_amount = $22,
           received_amount = $23,
           balance_due = $24,
+          channel = $25,
+          order_type = $26,
+          payments_json = $27,
           updated_at = NOW()
-        WHERE id = $25 AND user_id = $26 AND doc_type = $27
+        WHERE id = $28 AND user_id = $29 AND doc_type = $30
         RETURNING *
       `,
       [
@@ -524,6 +641,9 @@ const updateSalesDocument = async ({ userId, docType, id, payload, items, option
         totalAmount,
         receivedAmount,
         balanceDue,
+        channel,
+        orderType,
+        paymentsJson,
         id,
         userId,
         docType,
@@ -533,6 +653,42 @@ const updateSalesDocument = async ({ userId, docType, id, payload, items, option
     if (Array.isArray(items)) {
       await client.query(`DELETE FROM sales_document_items WHERE document_id = $1`, [id]);
       if (normalizedItems.length) await insertItems(client, id, normalizedItems);
+
+      // Reverse the old stock movement, then apply the new one.
+      const effect = stockEffectOf(docType);
+      if (effect) {
+        await adjustStock(client, userId, existing.items || [], -effect);
+        await adjustStock(client, userId, normalizedItems, effect);
+      }
+    }
+
+    // Payment edits: take the old amount off the old invoice, apply the new amount.
+    const settledType = settledTypeOf(docType);
+    if (settledType) {
+      const nextLinkedId =
+        payload.linked_invoice_id ?? payload.linkedInvoiceId ?? existing.linked_invoice_id;
+      await applyPaymentToInvoice(client, {
+        userId,
+        invoiceType: settledType,
+        invoiceId: existing.linked_invoice_id,
+        delta: -toNumber(existing.total_amount, 0),
+      });
+      await applyPaymentToInvoice(client, {
+        userId,
+        invoiceType: settledType,
+        invoiceId: nextLinkedId,
+        delta: totalAmount,
+      });
+    }
+
+    if (
+      options.deductStock === true &&
+      docType === "sales_invoice" &&
+      status !== "held" &&
+      wasHeld &&
+      normalizedItems.length
+    ) {
+      await adjustStock(client, userId, normalizedItems, -1);
     }
 
     await client.query("COMMIT");
@@ -547,14 +703,99 @@ const updateSalesDocument = async ({ userId, docType, id, payload, items, option
 };
 
 const deleteSalesDocument = async ({ userId, docType, id }) => {
-  const { rowCount } = await pool.query(
-    `
-      DELETE FROM sales_documents
-      WHERE id = $1 AND user_id = $2 AND doc_type = $3
-    `,
-    [id, userId, docType]
+  const existing = await findSalesDocumentById({ userId, docType, id });
+  if (!existing) return false;
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const snapshot = await client.query(
+      `
+        SELECT to_jsonb(d) AS document,
+               COALESCE((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.id) FROM sales_document_items i WHERE i.document_id = d.id), '[]'::jsonb) AS items
+        FROM sales_documents d
+        WHERE d.id = $1 AND d.user_id = $2
+      `,
+      [id, userId]
+    );
+    const { rowCount } = await client.query(
+      `
+        DELETE FROM sales_documents
+        WHERE id = $1 AND user_id = $2 AND doc_type = $3
+      `,
+      [id, userId, docType]
+    );
+
+    // Undo side effects: stock movement and payments applied to an invoice / bill.
+    const effect = stockEffectOf(docType);
+    if (effect) await adjustStock(client, userId, existing.items || [], -effect);
+    if (settledTypeOf(docType)) {
+      await applyPaymentToInvoice(client, {
+        userId,
+        invoiceType: settledTypeOf(docType),
+        invoiceId: existing.linked_invoice_id,
+        delta: -toNumber(existing.total_amount, 0),
+      });
+    }
+
+    // Keep a restorable copy (document + line items) in the recycle bin.
+    const documentRow = snapshot.rows[0]?.document;
+    const deletedItems = snapshot.rows[0]?.items || [];
+    await addToBin(client, {
+      userId,
+      entityType: "sales_document",
+      entityId: existing.id,
+      kind: DOC_LABELS[docType] || docType,
+      label: `${existing.doc_no || `#${existing.id}`}${existing.party_name ? ` · ${existing.party_name}` : ""}`,
+      amount: existing.total_amount,
+      entryDate: existing.doc_date,
+      snapshot: { document: documentRow, items: deletedItems },
+    });
+
+    await client.query("COMMIT");
+    return rowCount > 0;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
+/**
+ * Restores a document deleted to the recycle bin (same id), then re-applies the stock and
+ * payment effects that deleting it reversed. Runs on the caller's transaction.
+ */
+const restoreSalesDocument = async (client, userId, snapshot) => {
+  const { document, items = [] } = snapshot || {};
+  if (!document?.id) throw new Error("Invalid document snapshot");
+  const exists = await client.query(`SELECT 1 FROM sales_documents WHERE id = $1`, [document.id]);
+  if (exists.rowCount) {
+    const error = new Error("This document already exists and cannot be restored again.");
+    error.statusCode = 409;
+    throw error;
+  }
+  await client.query(
+    `INSERT INTO sales_documents SELECT * FROM jsonb_populate_record(NULL::sales_documents, $1::jsonb)`,
+    [JSON.stringify(document)]
   );
-  return rowCount > 0;
+  if (items.length) {
+    await client.query(
+      `INSERT INTO sales_document_items SELECT * FROM jsonb_populate_recordset(NULL::sales_document_items, $1::jsonb)`,
+      [JSON.stringify(items)]
+    );
+  }
+  const effect = stockEffectOf(document.doc_type);
+  if (effect) await adjustStock(client, userId, items, effect);
+  if (settledTypeOf(document.doc_type)) {
+    await applyPaymentToInvoice(client, {
+      userId,
+      invoiceType: settledTypeOf(document.doc_type),
+      invoiceId: document.linked_invoice_id,
+      delta: toNumber(document.total_amount, 0),
+    });
+  }
+  return document;
 };
 
 const convertSalesDocument = async ({
@@ -600,7 +841,7 @@ const convertSalesDocument = async ({
     payload: {
       party_id: source.party_id,
       party_name: source.party_name,
-      doc_date: overrides.doc_date || new Date().toISOString().slice(0, 10),
+      doc_date: overrides.doc_date || new Date().toLocaleDateString("en-CA"),
       due_date: overrides.due_date || source.due_date,
       notes: overrides.notes || source.notes,
       terms: overrides.terms || source.terms,
@@ -621,12 +862,15 @@ const convertSalesDocument = async ({
 
 module.exports = {
   DOC_TYPES,
+  isInvoiceType,
+  settledTypeOf,
   createSalesTables,
   createSalesDocument,
   findSalesDocuments,
   findSalesDocumentById,
   updateSalesDocument,
   deleteSalesDocument,
+  restoreSalesDocument,
   convertSalesDocument,
   previewNextDocNo,
   isDocNoTaken,

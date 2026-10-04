@@ -26,6 +26,9 @@ const createPartiesTable = async () => {
     );
   `;
   await pool.query(query);
+  // Optional fields controlled by Party Settings (TIN Number, Party Shipping Address).
+  await pool.query(`ALTER TABLE parties ADD COLUMN IF NOT EXISTS tin_number VARCHAR(60)`);
+  await pool.query(`ALTER TABLE parties ADD COLUMN IF NOT EXISTS shipping_address TEXT`);
 };
 
 const createParty = async ({
@@ -46,14 +49,16 @@ const createParty = async ({
   cncBackPicture,
   address,
   emergencyNumber,
+  tinNumber,
+  shippingAddress,
 }) => {
   const query = `
     INSERT INTO parties (
       user_id, opening_date, is_active, party_type, party_category, party_name, opening_balance,
       mobile_number, country, city, area, zone, cnc_number, cnc_front_picture, cnc_back_picture,
-      address, emergency_number
+      address, emergency_number, tin_number, shipping_address
     )
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
     RETURNING *;
   `;
   const values = [
@@ -74,6 +79,8 @@ const createParty = async ({
     cncBackPicture || null,
     address || null,
     emergencyNumber || null,
+    tinNumber || null,
+    shippingAddress || null,
   ];
   const { rows } = await pool.query(query, values);
   return rows[0] || null;
@@ -120,6 +127,8 @@ const updatePartyByIdAndUserId = async ({
   cncBackPicture,
   address,
   emergencyNumber,
+  tinNumber,
+  shippingAddress,
 }) => {
   const query = `
     UPDATE parties
@@ -139,6 +148,8 @@ const updatePartyByIdAndUserId = async ({
         cnc_back_picture = COALESCE($16, cnc_back_picture),
         address = COALESCE($17, address),
         emergency_number = COALESCE($18, emergency_number),
+        tin_number = COALESCE($19, tin_number),
+        shipping_address = COALESCE($20, shipping_address),
         updated_at = NOW()
     WHERE id = $1
       AND user_id = $2
@@ -163,6 +174,8 @@ const updatePartyByIdAndUserId = async ({
     cncBackPicture || null,
     address || null,
     emergencyNumber || null,
+    tinNumber || null,
+    shippingAddress || null,
   ];
   const { rows } = await pool.query(query, values);
   return rows[0] || null;

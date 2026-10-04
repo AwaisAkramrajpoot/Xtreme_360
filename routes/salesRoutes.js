@@ -20,7 +20,7 @@ const createSalesRouter = (docType) => {
   router.patch("/:id", authMiddleware, updateDocument(docType));
   router.delete("/:id", authMiddleware, removeDocument(docType));
 
-  if (docType === "quotation" || docType === "sale_order" || docType === "delivery_note") {
+  if (["quotation", "sale_order", "delivery_note", "purchase_order"].includes(docType)) {
     router.post("/:id/convert", authMiddleware, convertDocument(docType));
   }
 
@@ -35,4 +35,8 @@ module.exports = {
   paymentInRoutes: createSalesRouter("payment_in"),
   salesReturnRoutes: createSalesRouter("sales_return"),
   deliveryNoteRoutes: createSalesRouter("delivery_note"),
+  purchaseOrderRoutes: createSalesRouter("purchase_order"),
+  purchaseBillRoutes: createSalesRouter("purchase_bill"),
+  paymentOutRoutes: createSalesRouter("payment_out"),
+  purchaseReturnRoutes: createSalesRouter("purchase_return"),
 };

@@ -23,6 +23,17 @@ const createItemCategory = async ({ userId, name }) => {
   return rows[0] || null;
 };
 
+const findItemCategoryByName = async ({ userId, name }) => {
+  const query = `
+    SELECT *
+    FROM item_categories
+    WHERE user_id = $1 AND LOWER(TRIM(name)) = LOWER(TRIM($2))
+    LIMIT 1;
+  `;
+  const { rows } = await pool.query(query, [userId, name]);
+  return rows[0] || null;
+};
+
 const findItemCategoriesByUserId = async (userId) => {
   const query = `
     SELECT *
@@ -48,6 +59,7 @@ const deleteItemCategoryByIdAndUserId = async ({ id, userId }) => {
 module.exports = {
   createItemCategoriesTable,
   createItemCategory,
+  findItemCategoryByName,
   findItemCategoriesByUserId,
   deleteItemCategoryByIdAndUserId,
 };

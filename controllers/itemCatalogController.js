@@ -100,6 +100,36 @@ const addItem = async (req, res) => {
 
     const imagePath = req.file ? `/uploads/items/${req.file.filename}` : null;
 
+    let extraJson = {};
+    if (req.body.extra_json) {
+      try {
+        extraJson =
+          typeof req.body.extra_json === "string"
+            ? JSON.parse(req.body.extra_json)
+            : req.body.extra_json;
+      } catch {
+        extraJson = {};
+      }
+    }
+    // Also accept flat extra fields from multipart form
+    const extraKeys = [
+      "brand",
+      "serial_number",
+      "model_number",
+      "warranty",
+      "manufacturing_date",
+      "expiry_date",
+      "batch",
+      "weight",
+      "color",
+      "size",
+    ];
+    for (const key of extraKeys) {
+      if (req.body[key] !== undefined && String(req.body[key]).trim() !== "") {
+        extraJson[key] = String(req.body[key]).trim();
+      }
+    }
+
     const item = await createItem({
       userId,
       itemType,
@@ -117,6 +147,10 @@ const addItem = async (req, res) => {
       atPrice: toNumberOrZero(req.body.at_price),
       minStockQty: toNumberOrZero(req.body.min_stock_qty),
       itemLocation: (req.body.item_location || "").trim(),
+      taxPercent: toNumberOrZero(req.body.tax_percent),
+      discountRs: toNumberOrZero(req.body.discount_rs),
+      discountPercent: toNumberOrZero(req.body.discount_percent),
+      extraJson,
     });
 
     return sendSuccess(res, {

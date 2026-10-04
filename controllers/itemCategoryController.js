@@ -1,5 +1,6 @@
 const {
   createItemCategory,
+  findItemCategoryByName,
   findItemCategoriesByUserId,
   deleteItemCategoryByIdAndUserId,
 } = require("../models/itemCategoryModel");
@@ -11,6 +12,10 @@ const addItemCategory = async (req, res) => {
     const name = (req.body.name || "").trim();
     if (!name) {
       return sendError(res, { statusCode: 400, message: "name is required" });
+    }
+
+    if (await findItemCategoryByName({ userId, name })) {
+      return sendError(res, { statusCode: 409, message: `Category "${name}" already exists` });
     }
 
     const category = await createItemCategory({ userId, name });

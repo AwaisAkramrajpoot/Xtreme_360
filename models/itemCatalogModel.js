@@ -25,6 +25,10 @@ const createItemCatalogTable = async () => {
     );
   `;
   await pool.query(query);
+  await pool.query(`ALTER TABLE item_catalog ADD COLUMN IF NOT EXISTS extra_json JSONB DEFAULT '{}'::jsonb`);
+  await pool.query(`ALTER TABLE item_catalog ADD COLUMN IF NOT EXISTS tax_percent NUMERIC(14,2) DEFAULT 0`);
+  await pool.query(`ALTER TABLE item_catalog ADD COLUMN IF NOT EXISTS discount_rs NUMERIC(14,2) DEFAULT 0`);
+  await pool.query(`ALTER TABLE item_catalog ADD COLUMN IF NOT EXISTS discount_percent NUMERIC(14,2) DEFAULT 0`);
 };
 
 const createItem = async ({
@@ -44,13 +48,18 @@ const createItem = async ({
   atPrice,
   minStockQty,
   itemLocation,
+  taxPercent,
+  discountRs,
+  discountPercent,
+  extraJson,
 }) => {
   const query = `
     INSERT INTO item_catalog (
       user_id, item_type, item_name, item_code, item_unit, item_category, description, item_image,
-      sale_price, purchase_price, wholesale_price, opening_stock, as_of_date, at_price, min_stock_qty, item_location
+      sale_price, purchase_price, wholesale_price, opening_stock, as_of_date, at_price, min_stock_qty, item_location,
+      tax_percent, discount_rs, discount_percent, extra_json
     )
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb)
     RETURNING *;
   `;
   const values = [
@@ -70,6 +79,10 @@ const createItem = async ({
     atPrice || 0,
     minStockQty || 0,
     itemLocation || null,
+    taxPercent || 0,
+    discountRs || 0,
+    discountPercent || 0,
+    JSON.stringify(extraJson || {}),
   ];
   const { rows } = await pool.query(query, values);
   return rows[0] || null;

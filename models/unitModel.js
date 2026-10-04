@@ -37,6 +37,17 @@ const createUnit = async ({ userId, name, abbreviation }) => {
   return rows[0] || null;
 };
 
+const findUnitByName = async ({ userId, name }) => {
+  const query = `
+    SELECT *
+    FROM units
+    WHERE user_id = $1 AND LOWER(TRIM(name)) = LOWER(TRIM($2))
+    LIMIT 1;
+  `;
+  const { rows } = await pool.query(query, [userId, name]);
+  return rows[0] || null;
+};
+
 const findUnitsByUserId = async (userId) => {
   const query = `
     SELECT *
@@ -162,6 +173,7 @@ const findUnitsOverviewByUserId = async ({ userId, search = "" }) => {
 module.exports = {
   createUnitsTables,
   createUnit,
+  findUnitByName,
   findUnitsByUserId,
   createUnitConversion,
   countConversionsByBaseUnit,

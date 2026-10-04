@@ -5,6 +5,7 @@ const {
   updatePartyByIdAndUserId,
 } = require("../models/partyModel");
 const { sendSuccess, sendError } = require("../utils/response");
+const { deleteToBin } = require("../models/recycleBinModel");
 
 const toAbsoluteImageUrl = (req, imagePath) => {
   if (!imagePath) return null;
@@ -60,6 +61,8 @@ const addParty = async (req, res) => {
       cncBackPicture: backFile ? `/uploads/parties/${backFile.filename}` : null,
       address: (req.body.address || "").trim(),
       emergencyNumber: (req.body.emergency_number || "").trim(),
+      tinNumber: (req.body.tin_number || "").trim(),
+      shippingAddress: (req.body.shipping_address || "").trim(),
     });
 
     return sendSuccess(res, {
@@ -93,7 +96,7 @@ const deleteParty = async (req, res) => {
       return sendError(res, { statusCode: 400, message: "Invalid party id" });
     }
 
-    const deleted = await deletePartyByIdAndUserId({ id, userId });
+    const deleted = await deleteToBin({ userId, entityType: "party", id });
     if (!deleted) {
       return sendError(res, { statusCode: 404, message: "Party not found" });
     }
@@ -144,6 +147,8 @@ const updateParty = async (req, res) => {
       cncBackPicture: backFile ? `/uploads/parties/${backFile.filename}` : null,
       address: (req.body.address || "").trim(),
       emergencyNumber: (req.body.emergency_number || "").trim(),
+      tinNumber: (req.body.tin_number || "").trim(),
+      shippingAddress: (req.body.shipping_address || "").trim(),
     });
 
     if (!party) {

@@ -1,5 +1,6 @@
 const {
   createUnit,
+  findUnitByName,
   findUnitsByUserId,
   createUnitConversion,
   countConversionsByBaseUnit,
@@ -22,6 +23,10 @@ const addUnit = async (req, res) => {
     const abbreviation = (req.body.abbreviation || "").trim();
     if (!name || !abbreviation) {
       return sendError(res, { statusCode: 400, message: "name and abbreviation are required" });
+    }
+
+    if (await findUnitByName({ userId, name })) {
+      return sendError(res, { statusCode: 409, message: `Unit "${name}" already exists` });
     }
 
     const unit = await createUnit({ userId, name, abbreviation });

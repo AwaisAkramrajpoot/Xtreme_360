@@ -32,6 +32,11 @@ const sendAccountCreatedEmail = async ({ email, name }) => {
   });
 };
 
+/** Plain notification email (Super Admin alerts, license reminders). */
+const sendNotificationEmail = async ({ to, subject, text, html }) => {
+  await transporter.sendMail({ from: process.env.SMTP_FROM, to, subject, text, html: html || `<p>${text}</p>` });
+};
+
 const verifyEmailTransport = async () => {
   await transporter.verify();
 };
@@ -39,5 +44,6 @@ const verifyEmailTransport = async () => {
 module.exports = {
   sendOtpEmail,
   sendAccountCreatedEmail,
+  sendNotificationEmail,
   verifyEmailTransport,
 };

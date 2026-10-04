@@ -35,9 +35,10 @@ const parseBooleanOrNull = (value) => {
 
 const getMe = async (req, res) => {
   try {
-    const userId = req.user.id;
+    // Profile of the signed-in person; businesses of the owner whose data they work on.
+    const userId = req.user.actorId || req.user.id;
     const user = await findUserById(userId);
-    const businesses = await findBusinessesByUserId(userId);
+    const businesses = await findBusinessesByUserId(req.user.id);
 
     if (!user) {
       return sendError(res, { statusCode: 404, message: "User not found" });
@@ -47,6 +48,8 @@ const getMe = async (req, res) => {
       message: "Profile fetched successfully",
       data: {
         ...mapUserResponse(req, user),
+        role: req.user.role || "owner",
+        is_owner: (req.user.role || "owner") === "owner",
         businesses: businesses.map((business) => mapBusinessResponse(req, business)),
       },
     });
@@ -57,7 +60,7 @@ const getMe = async (req, res) => {
 
 const updateMe = async (req, res) => {
   try {
-    const userId = req.user.id;
+    const userId = req.user.actorId || req.user.id;
     const existingUser = await findUserById(userId);
 
     if (!existingUser) {

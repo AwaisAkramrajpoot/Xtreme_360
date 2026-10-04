@@ -1,5 +1,6 @@
 const {
   DOC_TYPES,
+  settledTypeOf,
   createSalesDocument,
   findSalesDocuments,
   findSalesDocumentById,
@@ -9,6 +10,7 @@ const {
   previewNextDocNo,
 } = require("../models/salesModel");
 const { findSettingsByUserId } = require("../models/settingsModel");
+const { assertPeriodOpen } = require("../models/financialYearModel");
 const { sendSuccess, sendError } = require("../utils/response");
 
 const VALID_TYPES = Object.keys(DOC_TYPES);
@@ -92,16 +94,19 @@ const createDocument = (docType) => async (req, res) => {
       return sendError(res, { statusCode: 400, message: "Party is required" });
     }
 
-    if (docType !== "payment_in" && (!body.items || body.items.length === 0)) {
+    const isPayment = Boolean(settledTypeOf(docType));
+    if (!isPayment && (!body.items || body.items.length === 0)) {
       return sendError(res, { statusCode: 400, message: "At least one item is required" });
     }
 
-    if (docType === "payment_in") {
+    if (isPayment) {
       const amount = Number(body.total_amount ?? body.totalAmount ?? 0);
       if (!amount || amount <= 0) {
         return sendError(res, { statusCode: 400, message: "Amount is required" });
       }
     }
+
+    await assertPeriodOpen(userId, body.doc_date || body.docDate || new Date());
 
     const data = await createSalesDocument({
       userId,
@@ -127,6 +132,10 @@ const updateDocument = (docType) => async (req, res) => {
     if (!id) return sendError(res, { statusCode: 400, message: "Invalid id" });
 
     const body = parseBody(req.body);
+    const current = await findSalesDocumentById({ userId, docType, id });
+    if (!current) return sendError(res, { statusCode: 404, message: "Document not found" });
+    await assertPeriodOpen(userId, current.doc_date, body.doc_date || body.docDate);
+
     const data = await updateSalesDocument({
       userId,
       docType,
@@ -152,11 +161,15 @@ const removeDocument = (docType) => async (req, res) => {
     const id = Number(req.params.id || 0);
     if (!id) return sendError(res, { statusCode: 400, message: "Invalid id" });
 
+    const current = await findSalesDocumentById({ userId, docType, id });
+    if (!current) return sendError(res, { statusCode: 404, message: "Document not found" });
+    await assertPeriodOpen(userId, current.doc_date);
+
     const deleted = await deleteSalesDocument({ userId, docType, id });
     if (!deleted) return sendError(res, { statusCode: 404, message: "Document not found" });
     return sendSuccess(res, { message: "Document deleted", data: {} });
   } catch (error) {
-    return sendError(res, { statusCode: 500, message: error.message || "Failed to delete document" });
+    return sendError(res, { statusCode: error.statusCode || 500, message: error.message || "Failed to delete document" });
   }
 };
 
@@ -164,6 +177,7 @@ const CONVERT_MAP = {
   quotation: { sale_order: "sale_order", sales_invoice: "sales_invoice" },
   sale_order: { delivery_note: "delivery_note", sales_invoice: "sales_invoice" },
   delivery_note: { sales_invoice: "sales_invoice" },
+  purchase_order: { purchase_bill: "purchase_bill" },
 };
 
 const convertDocument = (sourceDocType) => async (req, res) => {
@@ -176,6 +190,7 @@ const convertDocument = (sourceDocType) => async (req, res) => {
       return sendError(res, { statusCode: 400, message: `Cannot convert ${sourceDocType} to ${target}` });
     }
 
+    await assertPeriodOpen(userId, req.body?.doc_date || new Date());
     const calcOptions = await getCalcOptions(userId);
     const result = await convertSalesDocument({
       userId,
@@ -194,7 +209,7 @@ const convertDocument = (sourceDocType) => async (req, res) => {
       data: result.document,
     });
   } catch (error) {
-    return sendError(res, { statusCode: 500, message: error.message || "Failed to convert document" });
+    return sendError(res, { statusCode: error.statusCode || 500, message: error.message || "Failed to convert document" });
   }
 };
 

@@ -5,6 +5,7 @@ const {
   updateEmployeeByIdAndUserId,
 } = require("../models/employeeModel");
 const { sendSuccess, sendError } = require("../utils/response");
+const { deleteToBin } = require("../models/recycleBinModel");
 
 const toAbsoluteImageUrl = (req, imagePath) => {
   if (!imagePath) return null;
@@ -88,7 +89,7 @@ const deleteEmployee = async (req, res) => {
       return sendError(res, { statusCode: 400, message: "Invalid employee id" });
     }
 
-    const deleted = await deleteEmployeeByIdAndUserId({ id, userId });
+    const deleted = await deleteToBin({ userId, entityType: "employee", id });
     if (!deleted) {
       return sendError(res, { statusCode: 404, message: "Employee not found" });
     }
